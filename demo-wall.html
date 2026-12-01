@@ -126,7 +126,7 @@
 
       <div class="dialog-actions">
         <button class="btn" style="border-color:#64748b; color:#cbd5e1;" onclick="closeInjectModal()">Cancel</button>
-        <button class="btn btn-purple" onclick="triggerCrashInjection()">▶ Inject Single-Shot Crash</button>
+        <button class="btn" style="background:#dc2626; border-color:#ef4444; color:#fff;" onclick="stopCrashInjection()">Stop Injection</button><button class="btn btn-purple" onclick="triggerCrashInjection()">▶ Inject Single-Shot Crash</button>
       </div>
     </div>
   </div>
@@ -542,6 +542,16 @@
           vid.remove();
         }
       });
+    }
+
+        async function stopCrashInjection() {
+      const ch = parseInt(document.getElementById('injectCamSelect').value, 10);
+      const status = document.getElementById('injectStatus');
+      const res = await fetch(`/control/inject/stop/${ch}`, { method: 'POST' });
+      if (res.ok) {
+        status.textContent = `Stopped injection on CAM ${ch}. Restored live feed.`;
+        if (typeof pollControllerState === 'function') pollControllerState();
+      }
     }
 
     async function deleteSelectedClip() {

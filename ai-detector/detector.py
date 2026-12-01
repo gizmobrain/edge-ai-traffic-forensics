@@ -454,6 +454,16 @@ def delete_clip_file(clip_name: str):
     os.remove(path)
     return {"status": "deleted", "clip": safe}
 
+
+@app.post("/inject/stop/{ch}")
+def stop_injection(ch: int):
+    with inject_lock:
+        inj = active_injections.pop(ch, None)
+    if not inj:
+        return {"status": "not_running", "ch": ch}
+    print(f"[INJECT] Manually stopped injection on CAM {ch}", flush=True)
+    return {"status": "stopped", "ch": ch}
+
 if __name__ == "__main__":
     threading.Thread(target=ai_loop, daemon=True).start()
     uvicorn.run(app, host="0.0.0.0", port=8080, log_level="warning")
