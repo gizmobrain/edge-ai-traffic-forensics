@@ -1,0 +1,7 @@
+psutil>=5.9
+tzdata
+pydantic>=2,<3
+requests>=2.32.0
+fastapi>=0.115.0
+uvicorn>=0.32.0
+python-multipart>=0.0.12

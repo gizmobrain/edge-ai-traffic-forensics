@@ -64,9 +64,10 @@
     <div>
       <h2>Addsoft Edge AI &amp; Media Gateway — Federated Demo Wall</h2>
       <div class="status" id="statusText">Scanning NVR channels &amp; AI controller...</div>
+      <div class="status" id="demoResult" role="status" style="color:#d8b4fe"></div>
     </div>
     <div class="toolbar">
-      <button class="btn btn-purple" onclick="openInjectModal()">⚡ Single-Shot Crash Simulator</button>
+      <button class="btn btn-purple" onclick="openInjectModal()">Analyze demo video</button>
       <button class="btn btn-danger" onclick="muteAllCameras()">🔕 Mute All Alerts</button>
     </div>
   </header>
@@ -76,8 +77,8 @@
   <!-- Single-Shot Crash Injector Dialog -->
   <div class="modal" id="injectModal">
     <div class="dialog-card">
-      <h3>⚡ Single-Shot Crash Simulator</h3>
-      <p>Plays a normalized 16:9 crash clip <strong>once</strong> on the selected camera, triggers <strong>1 single alert</strong> (with automatic deduplication), and immediately restores the live NVR feed when finished.</p>
+      <h3>Analyze a recorded video</h3>
+      <p>Plays the clip once using the live CCTV collision rules. Live analysis pauses on the selected camera during playback, then resumes in its previous mode. Choose a spare channel for the demo.</p>
 
       <div class="form-row">
         <label>1A. Fetch &amp; Normalize from YouTube / Video URL (Optional)</label>
@@ -95,9 +96,9 @@
       </div>
 
       <div class="form-row">
-        <label>1B. Or Upload Local MP4 File (Optional)</label>
+        <label>1B. Or choose a local video, then click Upload</label>
         <div style="display:flex; gap:8px;">
-          <input type="file" id="clipFileInput" accept="video/mp4,video/*" style="flex:1;">
+          <input type="file" id="clipFileInput" accept="video/mp4,video/*" style="flex:1;" onchange="document.getElementById('injectStatus').textContent = this.files.length ? 'Click Upload to prepare the selected video.' : ''">
           <button class="btn" onclick="uploadAndNormalizeClip()">Upload</button>
         </div>
       </div>
@@ -118,15 +119,15 @@
       </div>
 
       <div class="form-row" style="flex-direction:row; align-items:center; gap:8px;">
-        <input type="checkbox" id="injectAutoArm" checked>
-        <label for="injectAutoArm" style="font-weight:400;">Temporarily Arm camera for Telegram + NOC Wall pop-up during clip, then revert</label>
+        <input type="checkbox" id="sendDemo" checked>
+        <label for="sendDemo" style="font-weight:400;">Send DEMO alerts for suspected collisions and crowds of 6+ people</label>
       </div>
 
       <div id="injectStatus" style="font-size:12px; color:#38bdf8; min-height:18px;"></div>
 
       <div class="dialog-actions">
         <button class="btn" style="border-color:#64748b; color:#cbd5e1;" onclick="closeInjectModal()">Cancel</button>
-        <button class="btn" style="background:#dc2626; border-color:#ef4444; color:#fff;" onclick="stopCrashInjection()">Stop Injection</button><button class="btn btn-purple" onclick="triggerCrashInjection()">▶ Inject Single-Shot Crash</button>
+        <button class="btn" style="background:#dc2626; border-color:#ef4444; color:#fff;" onclick="stopCrashInjection()">Stop demo</button><button class="btn btn-purple" onclick="triggerCrashInjection()">▶ Analyze video</button>
       </div>
     </div>
   </div>
@@ -184,26 +185,28 @@
     async function loadActiveCameras() {
       try {
         const [pathsRes, ctrlRes] = await Promise.all([
-          fetch(`/api/v3/paths/list?itemsPerPage=200`),
+          fetch(`/api/v3/paths/list?itemsPerPage=200`).catch(() => null),
           fetch(`/control/state`).catch(() => null)
         ]);
-        const data = await pathsRes.json();
+        const data = pathsRes?.ok ? await pathsRes.json() : {};
         if (ctrlRes && ctrlRes.ok) {
           const st = await ctrlRes.json();
           camModes = st.modes || {};
           availableClips = st.clips || [];
         }
 
-        activeCameras = (data.items || [])
+        const previousChannels = activeCameras.map(c=>c.subPath).join();
+        const ready = (data.items || [])
           .filter(p => p.name.endsWith('_sub') && p.ready === true)
-          .map(p => {
-            const ch = parseInt(p.name.split('_')[1], 10);
+          .map(p => parseInt(p.name.split('_')[1], 10));
+        activeCameras = [...new Set([...ready, ...Object.keys(camModes).map(Number)])]
+          .map(ch => {
             const label = camNames[ch] || `Camera ${String(ch).padStart(2, '0')} (CAM ${ch})`;
-            return { ch, label, subPath: `cam_${ch}_sub`, mainPath: `cam_${ch}_main` };
+            return { ch, label, subPath: ready.includes(ch) ? `cam_${ch}_sub` : null, mainPath: `cam_${ch}_main` };
           })
-          .sort((a, b) => a.ch - b.ch);
+          .sort((a, b) => Number(!!b.subPath) - Number(!!a.subPath) || a.ch - b.ch);
 
-        renderGrid();
+        if (previousChannels !== activeCameras.map(c=>c.subPath).join() || !document.getElementById('grid').childElementCount) renderGrid();
       } catch (err) {
         document.getElementById('statusText').textContent = `Error loading streams: ${err.message}`;
       }
@@ -229,7 +232,8 @@
             </div>
           </div>
           <div class="video-wrap">
-            <iframe src="http://${HOST}:8889/${cam.subPath}/" loading="lazy"></iframe>
+            ${cam.subPath ? `<iframe src="http://${HOST}:8889/${cam.subPath}/" loading="lazy"></iframe>`
+              : '<div class="status" style="padding:95px 12px;text-align:center">Live stream unavailable · Demo video supported</div>'}
             <canvas class="box-canvas" id="canvas-${cam.ch}" width="640" height="360"></canvas>
           </div>
         `;
@@ -239,11 +243,12 @@
       updateHeaderStatus();
     }
 
+    let onlineCount = "?", demoActive = false;
     function updateHeaderStatus() {
       const armedCount = Object.values(camModes).filter(m => m === 'armed').length;
       const testCount = Object.values(camModes).filter(m => m === 'test').length;
       document.getElementById('statusText').textContent =
-        `${activeCameras.length} Online Cameras | Armed: ${armedCount} | Test: ${testCount} (Click badge on any tile to toggle alerts)`;
+        `${demoActive ? "DEMO MODE" : "LIVE MODE"} | ${onlineCount} Online Cameras | Armed: ${armedCount} | Test: ${testCount} (Click badge on any tile to toggle alerts)`;
     }
 
     async function cycleCamMode(ch) {
@@ -285,7 +290,8 @@
       if (!card || !pill) return;
       card.className = `cam-card state-${mode}${isInjecting ? ' state-injecting' : ''}`;
       pill.className = `mode-pill mode-${mode}`;
-      pill.textContent = isInjecting ? '⚡ INJECTING' : (mode === 'armed' ? '🚨 ARMED' : mode === 'test' ? '🧪 TEST' : '🔕 MUTED');
+      pill.disabled = isInjecting;
+      pill.textContent = isInjecting ? 'DEMO VIDEO' : (mode === 'armed' ? '🚨 ARMED' : mode === 'test' ? '🧪 TEST' : '🔕 MUTED');
     }
 
     // Poll AI controller state every 500ms for live bounding boxes & injection status
@@ -298,6 +304,30 @@
         availableClips = st.clips || availableClips;
         const boxesMap = st.boxes || {};
         const injections = st.injections || {};
+        onlineCount = st.online?.length ?? "?";
+        demoActive = Object.keys(injections).length > 0 || Object.values(camModes).includes("test");
+        const results = Object.entries(st.demo_results || {}).sort((a,b) => b[1].finished_at - a[1].finished_at);
+        const detections = run => {
+          const events = [];
+          for (const at of run.cyclist_falls || []) {
+            events.push('Suspected cyclist fall at ' + at.toFixed(2) + 's');
+          }
+          if (run.triggered && (Number.isFinite(run.collision_at) || !run.cyclist_falls?.length)) {
+            const time = Number.isFinite(run.collision_at) ? ` at ${run.collision_at.toFixed(2)}s` : '';
+            events.push((run.rollover ? 'Suspected rollover' : 'Suspected collision') + time);
+          }
+          if (run.crowd_count) events.push(`Crowd alert: ${run.crowd_count} people`);
+          return events.join(' + ');
+        };
+        const messages = Object.entries(injections).map(([ch, run]) =>
+          `CAM ${ch} · DEMO · ${detections(run) || (run.samples ? 'Analyzing' : 'Opening video')}`);
+        if (!messages.length && results.length) {
+          const [ch, run] = results[0];
+          const outcome = run.status === 'error' ? 'Analysis failed' : run.status === 'stopped' ? 'Stopped' :
+            detections(run) || 'No collision or crowd detected';
+          messages.push(`Last demo · CAM ${ch} · ${run.clip} · ${outcome} · ${run.samples} frames analyzed`);
+        }
+        document.getElementById('demoResult').textContent = messages.join(' | ');
 
         activeCameras.forEach(cam => {
           const key = String(cam.ch);
@@ -309,6 +339,21 @@
       } catch (e) { /* silent retry */ }
     }
 
+    function syncDemoPlayback(vid, position) {
+      if (!Number.isFinite(position) || vid.readyState < 1 || vid.ended) return;
+      // Inference can take longer than the clip. Never rewind to a late sample.
+      const lead = vid.currentTime - position;
+      if (lead > 0.5) {
+        vid.pause();
+        return;
+      }
+      if (vid.paused && lead > 0.1) return;
+      if (lead < -0.5) vid.currentTime = position;
+      // Pace the next half-second between controller updates.
+      vid.playbackRate = Math.max(0.25, Math.min(1, 1 - 2 * lead));
+      if (vid.paused) vid.play().catch(() => {});
+    }
+
     // Draw normalized 0..1 boxes inside letterboxed 16:9 content rectangle
     function drawOverlayBoxes(ch, boxes, inj = null) {
       const canvas = document.getElementById(`canvas-${ch}`);
@@ -316,18 +361,21 @@
       const wrap = canvas.parentElement;
       let vid = wrap.querySelector('video.inj-player');
       if (inj && inj.clip) {
+        if (vid && vid.dataset.run !== inj.injection_id) { vid.remove(); vid = null; }
         if (!vid) {
           vid = document.createElement('video');
+          vid.dataset.run = inj.injection_id;
           vid.className = 'inj-player';
           vid.src = '/control/clips/file/' + encodeURIComponent(inj.clip) + '?t=' + encodeURIComponent(inj.injection_id || '');
-          vid.autoplay = true;
-          vid.loop = true;
+          vid.preload = 'auto';
           vid.muted = true;
           vid.playsInline = true;
           vid.style.cssText = 'width:100%;height:100%;object-fit:contain;position:absolute;inset:0;z-index:5;background:#000;';
           wrap.appendChild(vid);
         }
+        syncDemoPlayback(vid, inj.position);
       } else if (vid) {
+        if (document.fullscreenElement === wrap) document.exitFullscreen().catch(() => {});
         vid.remove();
       }
 
@@ -356,9 +404,11 @@
     // Crash Injector Dialog Handlers
     function openInjectModal() {
       const camSel = document.getElementById('injectCamSelect');
-      camSel.innerHTML = activeCameras.map((c, idx) =>
-        `<option value="${c.ch}" ${idx === 0 ? 'selected' : ''}>${c.label}</option>`
+      const selected = camSel.value;
+      camSel.innerHTML = activeCameras.filter(c => c.ch in camModes).map(c =>
+        `<option value="${c.ch}">${c.label} · ${c.subPath ? camModes[c.ch].toUpperCase() : 'No live stream'}</option>`
       ).join('');
+      if ([...camSel.options].some(o => o.value === selected)) camSel.value = selected;
       refreshClipDropdown();
       document.getElementById('injectStatus').textContent = '';
       document.getElementById('injectModal').classList.add('active');
@@ -370,6 +420,7 @@
 
     function refreshClipDropdown(selectedClip = '') {
       const clipSel = document.getElementById('injectClipSelect');
+      selectedClip ||= clipSel.value;
       if (availableClips.length === 0) {
         clipSel.innerHTML = `<option value="">No normalized clips yet — upload an MP4 above</option>`;
         return;
@@ -379,7 +430,7 @@
       ).join('');
     }
 
-        async function fetchClipFromUrl() {
+    async function fetchClipFromUrl() {
       const url = document.getElementById('clipUrlInput').value.trim();
       const startSec = parseFloat(document.getElementById('clipStartSec').value) || 0;
       const durationSec = parseFloat(document.getElementById('clipDurSec').value) || 15;
@@ -388,7 +439,7 @@
         status.textContent = 'Paste a YouTube or direct MP4 URL first.';
         return;
       }
-      status.textContent = 'Downloading via yt-dlp & normalizing to 1280×720 H.264 (takes ~5–10s)...';
+      status.textContent = 'Downloading and preparing video. This may take a few minutes...';
       try {
         const res = await fetch(`/control/clips/fetch-url`, {
           method: 'POST',
@@ -399,7 +450,8 @@
         if (!res.ok) throw new Error(data.detail || 'URL fetch failed');
         if (!availableClips.includes(data.clip)) availableClips.push(data.clip);
         refreshClipDropdown(data.clip);
-        status.textContent = `Ready: ${data.clip} downloaded & normalized!`;
+        document.getElementById('clipFileInput').value = '';
+        status.textContent = `Ready: ${data.clip}. Click Analyze video.`;
       } catch (e) {
         status.textContent = `Error: ${e.message}`;
       }
@@ -420,7 +472,8 @@
         if (!res.ok) throw new Error(data.detail || 'Upload failed');
         if (!availableClips.includes(data.clip)) availableClips.push(data.clip);
         refreshClipDropdown(data.clip);
-        status.textContent = `Ready: ${data.clip} normalized for WebRTC.`;
+        input.value = '';
+        status.textContent = `Ready: ${data.clip}. Click Analyze video.`;
       } catch (e) {
         status.textContent = `Error: ${e.message}`;
       }
@@ -429,23 +482,28 @@
     async function triggerCrashInjection() {
       const ch = parseInt(document.getElementById('injectCamSelect').value, 10);
       const clip = document.getElementById('injectClipSelect').value;
-      const autoArm = document.getElementById('injectAutoArm').checked;
+      const sendDemo = document.getElementById('sendDemo').checked;
       const status = document.getElementById('injectStatus');
+      if (document.getElementById('clipFileInput').files.length) {
+        status.textContent = 'Click Upload before analyzing your new file.';
+        return;
+      }
       if (!clip) {
         status.textContent = 'Select or upload a crash clip first.';
         return;
       }
-      status.textContent = `Starting single-shot crash injection on CAM ${ch}...`;
+      status.textContent = `Opening demo video on CAM ${ch}...`;
       try {
         const res = await fetch(`/control/inject`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ch, clip, auto_arm: autoArm })
+          body: JSON.stringify({ ch, clip, send_to_noc: sendDemo })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Injection failed');
-        status.textContent = `Injected (${data.injection_id}) on CAM ${ch}! Returning to wall...`;
-        setTimeout(closeInjectModal, 900);
+        status.textContent = `Demo started on CAM ${ch}. Returning to wall...`;
+        closeInjectModal();
+        document.getElementById(`card-${ch}`)?.scrollIntoView({block:'center'});
       } catch (e) {
         status.textContent = `Error: ${e.message}`;
       }
@@ -453,9 +511,26 @@
 
     // Enlarge & NVR Seek Handlers
     async function enlargeCam(ch, label) {
+      const wrap = document.getElementById(`canvas-${ch}`)?.parentElement;
+      const player = wrap?.querySelector('video.inj-player');
+      if (player && wrap.requestFullscreen) {
+        try {
+          await wrap.requestFullscreen();
+          return;
+        } catch { /* Fall back to the demo player in the dialog. */ }
+      }
       activeCam = { ch, label, mainPath: `cam_${ch}_main`, subPath: `cam_${ch}_sub` };
       document.getElementById('modalTitle').textContent = label;
       document.getElementById('modal').classList.add('active');
+      if (player) {
+        const video = player.cloneNode();
+        video.controls = video.autoplay = video.muted = true;
+        video.currentTime = player.currentTime;
+        document.getElementById('viewerContainer').replaceChildren(video);
+        document.getElementById('modeBadge').textContent = 'DEMO REPLAY';
+        document.getElementById('seekHint').textContent = 'Analysis continues on the camera wall.';
+        return;
+      }
       switchToLive('sub');
 
       const hint = document.getElementById('seekHint');
@@ -517,34 +592,9 @@
 
     loadActiveCameras();
     setInterval(pollControllerState, 500);
-      if (data && data.injections) {
-      document.querySelectorAll('[data-cam], [id^="tile-"], +cam-tile').forEach(tile => {
-        const m = (data.cams ? (tile.dataset.cam || tile.id || tile.textContent || '') : '').match(/\b(\d{1,2})\b/);
-        if (!m) return;
-        const ch = m[1];
-        const inj = data.injections[ch];
-        const iframe = tile.querySelector('iframe');
-        let vid = tile.querySelector('video.inj-player');
-        if (inj && inj.clip) {
-          if (!vid && iframe) {
-            vid = document.createElement('video');
-            vid.className = 'inj-player';
-            vid.src = '/control/clips/file/' + encodeURIComponent(inj.clip) + '?t=' + encodeURIComponent(inj.injection_id || '');
-            vid.autoplay = true;
-          vid.loop = true;
-            vid.muted = true;
-            vid.playsInline = true;
-            vid.style.cssText = 'width:100%;height:100%;object-fit:cover;position:absolute;inset:0;z-index:5;background:#000;';
-            iframe.parentElement.style.position = 'relative';
-            iframe.parentElement.appendChild(vid);
-          }
-        } else if (vid) {
-          vid.remove();
-        }
-      });
-    }
+    setInterval(loadActiveCameras, 15000);
 
-        async function stopCrashInjection() {
+    async function stopCrashInjection() {
       const ch = parseInt(document.getElementById('injectCamSelect').value, 10);
       const status = document.getElementById('injectStatus');
       const res = await fetch(`/control/inject/stop/${ch}`, { method: 'POST' });
@@ -558,8 +608,13 @@
       const sel = document.getElementById('injectClipSelect');
       if (!sel || !sel.value) return;
       if (!confirm('Delete saved clip ' + sel.value + '?')) return;
-      await fetch('/control/clips/' + encodeURIComponent(sel.value), { method: 'DELETE' });
-      if (typeof pollControllerState === 'function') pollControllerState();
+      const res = await fetch('/control/clips/' + encodeURIComponent(sel.value), { method: 'DELETE' });
+      if (!res.ok) {
+        document.getElementById('injectStatus').textContent = 'Could not delete clip. Stop playback first.';
+        return;
+      }
+      await pollControllerState();
+      refreshClipDropdown();
     }
 </script>
 </body>

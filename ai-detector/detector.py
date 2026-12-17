@@ -1,294 +1,560 @@
+import json, psutil
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from contextlib import asynccontextmanager
+from rules import CrowdTracker, Tracker, compute_iou
+from delivery import enqueue, worker, HEADERS
 import os, re, time, glob, uuid, threading, subprocess, requests, cv2
-import numpy as np
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import uvicorn
 from ultralytics import YOLO
 
-ACTIVE_CAMS = [4, 7, 9, 11, 12, 22, 23, 27, 28, 29, 31, 32, 35, 36, 37, 40, 41, 42, 44, 46, 48, 49, 51, 55, 59, 60, 62, 64]
+ACTIVE_CAMS = [
+    4,
+    7,
+    9,
+    11,
+    12,
+    22,
+    23,
+    27,
+    28,
+    29,
+    31,
+    32,
+    35,
+    36,
+    37,
+    40,
+    41,
+    42,
+    44,
+    46,
+    48,
+    49,
+    51,
+    55,
+    59,
+    60,
+    62,
+    64,
+]
 NOC_STREAM_URL = os.getenv("NOC_STREAM_URL", "")
 NOC_WEBHOOK = os.getenv("NOC_WEBHOOK", "")
 SITE_ID = os.getenv("SITE_ID", "CTC_OFFICE_01")
-OUTPUT_DIR = "/recordings/incidents"
-CLIPS_DIR = "/recordings/crash_clips"
+PREVIEW = os.getenv("U3C_PREVIEW") == "1"
+if PREVIEW:
+    ACTIVE_CAMS = [4, 7, 9, 11, 12, 22, 23, 64]
+OUTPUT_DIR = os.path.join(os.environ["EVIDENCE_DIR"], "queue") if PREVIEW else "/recordings/incidents"
+CLIPS_DIR = "recordings/preview_clips" if PREVIEW else "/recordings/crash_clips"
+FFMPEG = os.getenv("FFMPEG", "ffmpeg")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(CLIPS_DIR, exist_ok=True)
-
-# Parse original NVR RTSP sources from /app/mediamtx.yml so crash injection can cleanly restore them
-def load_original_sources():
-    sources = {}
-    if not os.path.exists("/app/mediamtx.yml"):
-        return sources
-    curr_path = None
-    with open("/app/mediamtx.yml", "r", encoding="utf-8") as f:
-        for line in f:
-            m_path = re.match(r"^\s*(cam_\d+_(?:sub|main)):\s*$", line)
-            if m_path:
-                curr_path = m_path.group(1)
-                continue
-            m_src = re.match(r"^\s*source:\s*(.+?)\s*$", line)
-            if curr_path and m_src:
-                sources[curr_path] = m_src.group(1).strip("'\"")
-                curr_path = None
-    return sources
-
-ORIGINAL_SOURCES = load_original_sources()
 
 if not os.path.exists("yolov8n_openvino_model"):
     base_model = YOLO("yolov8n.pt")
     base_model.export(format="openvino")
+    del base_model
 
+DETECTOR_STARTED = time.time()
 model = YOLO("yolov8n_openvino_model", task="detect")
-INFER_DEVICE = "xpu" if os.path.exists("/dev/dri") else "cpu"
-print(f"[INFO] Starting 28-camera AI engine on OpenVINO device: {INFER_DEVICE}", flush=True)
+INFER_DEVICE = os.getenv("INFER_DEVICE", "cpu")
+print(
+    f"[INFO] Starting {len(ACTIVE_CAMS)}-channel AI engine on OpenVINO device: {INFER_DEVICE}",
+    flush=True,
+)
 
 # Per-camera control state: 'muted' (default), 'armed' (live alerts + NOC), 'test' (demo wall only)
 cam_modes = {ch: "muted" for ch in ACTIVE_CAMS}
 latest_frames = {}
 latest_boxes = {ch: [] for ch in ACTIVE_CAMS}
 frame_locks = {ch: threading.Lock() for ch in ACTIVE_CAMS}
-prev_centers = {ch: {} for ch in ACTIVE_CAMS}
-overlap_streaks = {ch: {} for ch in ACTIVE_CAMS}
-cooldown_until = {ch: 0 for ch in ACTIVE_CAMS}
+trackers = {ch: Tracker() for ch in ACTIVE_CAMS}
+crowds = {ch: CrowdTracker() for ch in ACTIVE_CAMS}
+active_injections = {}
+demo_results = {}
+inject_lock = threading.RLock()
+stop = threading.Event()
+last_live = {}
+fps = {}
+latency = None
+rois = json.loads(os.getenv("CAMERA_ROIS", "{}"))
+confidence = float(os.getenv("VEHICLE_CONF", ".45"))
+live_interval = 1 / max(4., min(15., float(os.getenv("LIVE_ANALYSIS_FPS", "6"))))
+crowd_confidence = float(os.getenv("CROWD_CONF", ".23"))
+relays = {}
 
-# Single-shot injection tracking (prevents duplicate alerts on the same clip injection)
-active_injections = {}  # ch -> {"injection_id": str, "clip": str, "triggered": bool, "started_at": float}
-inject_lock = threading.Lock()
+
+def finish_demo(ch, source, status):
+    with inject_lock:
+        if active_injections.get(ch) is not source:
+            return
+        active_injections.pop(ch)
+        latest_boxes[ch] = []
+        demo_results[ch] = {
+            "clip": source["clip"],
+            "injection_id": source["injection_id"],
+            "status": status,
+            "triggered": source["triggered"],
+            "collision_at": source.get("collision_at"),
+            "rollover": source.get("rollover", False),
+            "cyclist_falls": source.get("cyclist_falls", []),
+            "crowd_count": source["crowd_count"],
+            "samples": source["samples"],
+            "finished_at": time.time(),
+        }
+
 
 def stream_reader(ch):
-    rtsp_url = f"rtsp://mediamty:8554/cam_{ch}_sub"
-    cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
-    active_clip = None
-    while True:
+    url = f"rtsp://mediamtx:8554/cam_{ch}_sub"
+    while not stop.is_set():
         with inject_lock:
-            inj = active_injections.get(ch)
-            want_clip = inj.get("clip_path") if inj else None
-
-        if want_clip != active_clip:
-            cap.release()
-            active_clip = want_clip
-            cap = cv2.VideoCapture(active_clip if active_clip else rtsp_url, cv2.CAP_FFMPEG)
-
-        ret, frame = cap.read()
-        if not ret:
-            if active_clip:
-                cap.release()
-                cap = cv2.VideoCapture(active_clip, cv2.CAP_FFMPEG)
-                continue
-            time.sleep(2)
-            cap.release()
-            cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
+            source = active_injections.get(ch)
+        if PREVIEW and source is None:
+            stop.wait(0.1)
             continue
+        cap = None
+        frames = 0
+        failed = False
+        try:
+            cap = cv2.VideoCapture(
+                source["clip_path"] if source else url,
+                cv2.CAP_FFMPEG,
+                [
+                    cv2.CAP_PROP_OPEN_TIMEOUT_MSEC,
+                    5000,
+                    cv2.CAP_PROP_READ_TIMEOUT_MSEC,
+                    5000,
+                ],
+            )
+            if source:
+                rate = cap.get(cv2.CAP_PROP_FPS) or 25
+                play_start = time.monotonic()
+            while not stop.is_set():
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                now = time.time()
+                offset = frames / rate if source else 0
+                frames += 1
+                if source and (frames - 1) % 3:
+                    continue
+                if source:
+                    # Keep short impacts in the sample sequence even on a busy CPU.
+                    # Only file playback may wait. Live readers always drain RTSP.
+                    while (source["processed"] != source["position"]
+                           and active_injections.get(ch) is source and not stop.is_set()):
+                        stop.wait(0.01)
+                    now = time.time()
+                with inject_lock:
+                    if source is not active_injections.get(ch):
+                        break
+                    if not source:
+                        last_live[ch] = now
+                    else:
+                        source["position"] = offset
+                    with frame_locks[ch]:
+                        # Keep the wall clock for evidence. Motion needs a clock
+                        # unaffected by system time corrections or inference latency.
+                        observed = offset if source else time.monotonic()
+                        latest_frames[ch] = (frame, now, source, offset, observed)
+                if source:
+                    stop.wait(max(0, play_start + (frames + 2) / rate - time.monotonic()))
+        except Exception as exc:
+            failed = True
+            print("Reader", ch, type(exc).__name__, flush=True)
+        finally:
+            if cap is not None:
+                cap.release()
+        if source:
+            # Give the final sample a chance to finish before restoring CCTV.
+            deadline = time.monotonic() + 3
+            while frames and time.monotonic() < deadline and not stop.is_set():
+                with inject_lock:
+                    if active_injections.get(ch) is not source or source["processed"] == source["position"]:
+                        break
+                stop.wait(0.02)
+            status = "complete" if source["samples"] and not failed else "error"
+            finish_demo(ch, source, status)
+            continue
+        with inject_lock:
+            if source is active_injections.get(ch):
+                latest_boxes[ch] = []
+        stop.wait(1)
 
-        with frame_locks[ch]:
-            latest_frames[ch] = frame
-        time.sleep(0.04 if active_clip else 0.15)
-
-for ch in ACTIVE_CAMS:
-    threading.Thread(target=stream_reader, args=(ch,), daemon=True).start()
-
-def compute_iou(boxA, boxB):
-    xA, yA = max(boxA[0], boxB[0]), max(boxA[1], boxB[1])
-    xB, yB = min(boxA[2], boxB[2]), min(boxA[3], boxB[3])
-    inter = max(0, xB - xA) * max(0, yB - yA)
-    areaA = (boxA[2] - boxA[0]) * (boxA[3] - boxA[1])
-    areaB = (boxB[2] - boxB[0]) * (boxB[3] - boxB[1])
-    return inter / float(areaA + areaB - inter + 1e-6)
 
 def draw_boxes_on_frame(frame, box_list):
     annotated = frame.copy()
     h, w = annotated.shape[:2]
     for b in box_list:
-        x1, y1, x2, y2 = int(b["x1"] * w), int(b["y1"] * h), int(b["x2"] * w), int(b["y2"] * h)
+        x1, y1, x2, y2 = (
+            int(b["x1"] * w),
+            int(b["y1"] * h),
+            int(b["x2"] * w),
+            int(b["y2"] * h),
+        )
         color = (0, 0, 255) if b.get("alert") else (56, 189, 248)
         cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
-        cv2.putText(annotated, f"{b['label']} {b['conf']:.2f}", (x1, max(18, y1 - 6)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+        cv2.putText(
+            annotated,
+            f"{b['label']} {b['conf']:.2f}",
+            (x1, max(18, y1 - 6)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            color,
+            2,
+        )
     return annotated
 
-def handle_accident(ch, event_ts, frame, mode, injection_id=None):
-    print(f"[ALERT] Collision confirmed on CAM {ch} (mode={mode}, inj={injection_id}) at {event_ts}", flush=True)
-    annotated = draw_boxes_on_frame(frame, latest_boxes.get(ch, []))
-    snap_path = f"{OUTPUT_DIR}/cam{ch}_snap_{int(event_ts)}.jpg"
-    cv2.imwrite(snap_path, annotated)
 
-    # Push live stream to central NOC MediaMTX when Armed or Test
-    if NOC_STREAM_URL and mode in ("armed", "test"):
-        target_rtsp = f"{NOC_STREAM_URL}_{SITE_ID}_cam_{ch}"
-        relay_secs = "90" if mode == "test" else "600"
-        print(f"[RELAY] Pushing live stream to {target_rtsp} for {relay_secs}s", flush=True)
-        with inject_lock:
-            cur_inj = active_injections.get(ch)
-            inj_clip = cur_inj.get("clip_path") if cur_inj else None
-        if inj_clip and os.path.exists(inj_clip):
-            ffmpeg_cmd = [
-                "ffmpeg", "-hide_banner", "-loglevel", "error",
-                "-stream_loop", "-1", "-re", "-i", inj_clip,
-                "-t", relay_secs, "-c:v", "copy", "-an",
-                "-rtsp_transport", "tcp", "-f", "rtsp", target_rtsp
-            ]
-        else:
-            ffmpeg_cmd = [
-                "ffmpeg", "-hide_banner", "-loglevel", "error",
-                "-rtsp_transport", "tcp", "-i", f"rtsp://mediamtx:8554/cam_{ch}_main",
-                "-t", relay_secs, "-c:v", "copy", "-an",
-                "-rtsp_transport", "tcp", "-f", "rtsp", target_rtsp
-            ]
-        subprocess.Popen(ffmpeg_cmd)
+def handle_accident(ch, at, frame, mode, source, boxes, vehicles, offset, crowd_count=0):
+    inj_id = source["injection_id"] if source else ""
+    cyclist = not crowd_count and any(b.get("cyclist_fall") for b in boxes)
+    if inj_id and crowd_count:
+        inj_id += "-crowd"
+    elif inj_id and cyclist:
+        inj_id += f"-cycle-{len(source['cyclist_falls'])}"
+    demo = bool(source or mode == "test")
+    event = inj_id or uuid.uuid4().hex
+    metadata = dict(
+        model_name="YOLOv8n",
+        model_version="v8",
+        inference_engine="OpenVINO",
+        vehicle_count=len(vehicles),
+        vehicle_types=sorted({b["label"] for b in vehicles}),
+        vehicle_detection_confidence=max((b["conf"] for b in vehicles), default=None),
+    )
+    if crowd_count:
+        metadata.update(event_type="crowd_alert", person_count=crowd_count)
+    elif cyclist:
+        metadata["cyclist_fall"] = True
+    data = dict(
+        site_id=SITE_ID,
+        camera_id=f"cam_{ch}",
+        timestamp=str(at),
+        event_id=event,
+        injection_id=inj_id,
+        is_simulated=str(demo).lower(),
+        metadata=json.dumps(metadata),
+    )
+    try:
+        ok, buf = cv2.imencode(".jpg", draw_boxes_on_frame(frame, boxes))
+        jpeg = buf.tobytes() if ok else None
+    except cv2.error:
+        jpeg = None
+    notify = source["send_to_noc"] if source else mode == "armed"
+    if NOC_WEBHOOK and notify:
+        enqueue(
+            OUTPUT_DIR,
+            data,
+            jpeg,
+            source["clip_path"] if source else None,
+            offset,
+        )
+    elif jpeg:
+        Path(OUTPUT_DIR, event + ".jpg").write_bytes(jpeg)
+    if NOC_STREAM_URL and (not source or notify):
+        target = f"{NOC_STREAM_URL}_{SITE_ID}_cam_{ch}" + ("_demo" if demo else "")
+        cmd = ["ffmpeg", "-nostdin", "-loglevel", "error"]
+        cmd += (
+            ["-stream_loop", "-1", "-re", "-i", source["clip_path"]]
+            if source
+            else ["-rtsp_transport", "tcp", "-i", f"rtsp://mediamtx:8554/cam_{ch}_main"]
+        )
+        if target not in relays or relays[target].poll() is not None:
+            relays[target] = subprocess.Popen(
+                cmd
+                + [
+                    "-t",
+                    "90" if demo else "600",
+                    "-c:v",
+                    "copy",
+                    "-an",
+                    "-rtsp_transport",
+                    "tcp",
+                    "-f",
+                    "rtsp",
+                    target,
+                ],
+                stderr=subprocess.DEVNULL,
+            )
 
-    # Dispatch webhook (Telegram/NOC) when Armed or during active demo injection
-    if NOC_WEBHOOK and (mode == "armed" or injection_id):
-        try:
-            with open(snap_path, "rb") as img:
-                resp = requests.post(
-                    f"{NOC_WEBHOOK}/api/accident-alert",
-                    data={
-                        "site_id": SITE_ID,
-                        "camera_id": f"cam_{ch}",
-                        "timestamp": str(event_ts),
-                        "injection_id": injection_id or ""
-                    },
-                    files={"snapshot": (os.path.basename(snap_path), img, "image/jpeg")},
-                    timeout=8
-                )
-            print(f"[NOC] Webhook POST {NOC_WEBHOOK}/api/accident-alert -> HTTP {resp.status_code}", flush=True)
-        except Exception as e:
-            print(f"[WARN] NOC webhook failed: {e}", flush=True)
+
+def portrait_bounds(frame):
+    """Locate symmetric black padding around an upright phone recording."""
+    h, w = frame.shape[:2]
+    if w < h * 0.75:
+        return (0, w)
+    if not hasattr(frame, "ndim") or w < h:
+        return None
+    import numpy as np
+    sample = frame[::12]
+    if sample[:, :w//6].mean() > 4 or sample[:, -w//6:].mean() > 4:
+        return None
+    cols = np.flatnonzero(sample.mean(axis=(0, 2)) > 10)
+    if not len(cols):
+        return None
+    left, right = int(cols[0]), int(cols[-1]) + 1
+    if 0.3*h < right-left < 0.75*h and abs(w-right-left) < 0.03*w:
+        return left, right
+    return None
+
+
+def infer_boxes(frame, bounds=None, road_candidates=None):
+    h, w = frame.shape[:2]
+    left, right = bounds or (0, w)
+
+    def predict(top, bottom, threshold, people_only=False):
+        image = frame[top:bottom, left:right] if bounds else frame
+        result = model.predict(image, device=INFER_DEVICE, conf=threshold,
+                               classes=[0] if people_only else None, verbose=False)[0]
+        for x1, y1, x2, y2, conf, cls in result.boxes.data.cpu().tolist():
+            yield dict(x1=(left+x1)/w, y1=(top+y1)/h, x2=(left+x2)/w, y2=(top+y2)/h,
+                       label=result.names[int(cls)].lower(), conf=round(conf, 4), alert=False)
+
+    # Keep weak observations separate from ordinary vehicle and crowd counts.
+    boxes = []
+    for d in predict(0, h, min(confidence, .20) if road_candidates is not None else confidence):
+        if road_candidates is not None and d["label"] in {"car", "truck", "bus", "person", "bicycle"}:
+            road_candidates.append(d)
+        if d["conf"] >= confidence:
+            boxes.append(d)
+    if not bounds:
+        return boxes
+    # Overlapping tiles restore detail for small, partly hidden people. Assign
+    # each center to one half and suppress duplicate full-frame/tile detections.
+    split, margin = h//2, h//12
+    people = [d for d in boxes if d["label"] == "person"]
+    for top, bottom in ((0, split+margin), (split-margin, h)):
+        for d in predict(top, bottom, crowd_confidence, True):
+            if ((d["y1"]+d["y2"])*h/2 < split) != (top == 0):
+                continue
+            if (top and d["y1"]*h < top+2) or (bottom<h and d["y2"]*h > bottom-2):
+                continue
+            box = (d["x1"],d["y1"],d["x2"],d["y2"])
+            if any(compute_iou(box, (p["x1"],p["y1"],p["x2"],p["y2"])) > .4 for p in people):
+                continue
+            d["crowd_only"] = True
+            people.append(d)
+            boxes.append(d)
+    return boxes
+
 
 def ai_loop():
-    frames_processed = 0
-    last_stat_time = time.time()
-    while True:
-        loop_start = time.time()
-        now = loop_start
+    global latency
+    previous = {}
+    counts = {ch: 0 for ch in ACTIVE_CAMS}
+    start = time.monotonic()
+    while not stop.is_set():
+        tick = time.monotonic()
         for ch in ACTIVE_CAMS:
-            frame = None
             with frame_locks[ch]:
-                if ch in latest_frames:
-                    frame = latest_frames[ch].copy()
-            if frame is None:
+                packet = latest_frames.pop(ch, None)
+            if packet is None:
                 continue
-
-            h, w = frame.shape[:2]
-            results = model.predict(frame, device=INFER_DEVICE, conf=0.45, verbose=False)
-            boxes = results[0].boxes
-            frames_processed += 1
-
-            accident_detected = False
-            vehicles = []
-            norm_boxes = []
-
-            if boxes is not None:
-                for idx, (box, cls_id, conf) in enumerate(zip(
-                    boxes.xyxy.cpu().numpy(),
-                    boxes.cls.cpu().numpy(),
-                    boxes.conf.cpu().numpy()
-                )):
-                    label = model.names[int(cls_id)].lower()
-                    is_crash_cls = ("accident" in label or "crash" in label)
-                    if is_crash_cls:
-                        accident_detected = True
-                    elif label in {"car", "truck", "bus", "motorcycle"}:
-                        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-                        prev_cx, prev_cy, prev_speed = prev_centers[ch].get(idx, (cx, cy, 0.0))
-                        speed = np.hypot(cx - prev_cx, cy - prev_cy)
-                        prev_centers[ch][idx] = (cx, cy, speed)
-                        vehicles.append((idx, box, speed, prev_speed))
-
-                    norm_boxes.append({
-                        "x1": round(float(box[0] / w), 4),
-                        "y1": round(float(box[1] / h), 4),
-                        "x2": round(float(box[2] / w), 4),
-                        "y2": round(float(box[3] / h), 4),
-                        "label": label,
-                        "conf": round(float(conf), 2),
-                        "alert": is_crash_cls
-                    })
-
+            frame, at, source, offset, observed = packet
+            if source is None and time.monotonic() - observed > .55:
+                continue
+            try:
+                before = time.monotonic()
+                bounds = portrait_bounds(frame)
+                road_candidates = []
+                boxes = infer_boxes(frame, bounds, road_candidates)
+                latency = round((time.monotonic() - before) * 1000, 1)
+                counts[ch] += 1
                 with inject_lock:
-                    inj = active_injections.get(ch)
+                    if source is not active_injections.get(ch):
+                        continue
+                    mode = cam_modes[ch]
+                    # Do not carry motion from a muted stream into an armed alert.
+                    identity = ("demo", source["injection_id"]) if source else ("live", mode)
+                    if previous.get(ch) != identity:
+                        trackers[ch] = Tracker()
+                        crowds[ch] = CrowdTracker()
+                    previous[ch] = identity
+                    roi = rois.get(str(ch), (0, 0, 1, 1))
+                    aspect = frame.shape[1] / frame.shape[0]
+                    pairs, indices = trackers[ch].update(boxes, observed, roi, road_candidates, aspect)
+                    vehicles = [boxes[i] for i in indices]
+                    if not source and mode == "muted":
+                        crowds[ch] = CrowdTracker()
+                        group = []
+                    else:
+                        group = crowds[ch].update(boxes, observed, roi)
+                    if source:
+                        source["samples"] += 1
+                        source["processed"] = offset
+                        # Independent single-shot alerts for collisions and crowds.
+                        if source["crowd_count"]:
+                            group = []
+                        elif group:
+                            source["crowd_count"] = len(group)
+                        if pairs and boxes[pairs[0][0]].get("cyclist_fall"):
+                            source["cyclist_falls"] = [*source.get("cyclist_falls", []), round(offset, 2)]
+                            source["triggered"] = True
+                        elif source.get("collision_at") is not None:
+                            pairs = []
+                        elif pairs:
+                            pairs = pairs[:1]
+                            source["triggered"] = True
+                            source["collision_at"] = round(offset, 2)
+                            source["rollover"] = len(pairs[0]) == 1
+                    elif mode == "muted":
+                        pairs = []
+                    for pair in pairs:
+                        for i in pair:
+                            boxes[i]["alert"] = True
+                    latest_boxes[ch] = boxes
+                    if group:
+                        crowd_boxes = [dict(b, alert=i in group) for i, b in enumerate(boxes)]
+                        latest_boxes[ch] = crowd_boxes
+                for pair in pairs:
+                    handle_accident(ch, at, frame, mode, source, boxes, vehicles, offset)
+                if group:
+                    handle_accident(ch, at, frame, mode, source, crowd_boxes, vehicles, offset, len(group))
+            except Exception as exc:
+                if source:
+                    source["processed"] = offset
+                print("Frame processing failed", ch, type(exc).__name__, flush=True)
+                stop.wait(0.1)
+        elapsed = time.monotonic() - start
+        if elapsed >= 5:
+            for ch in ACTIVE_CAMS:
+                fps[ch] = round(counts[ch] / elapsed, 2)
+                counts[ch] = 0
+            start = time.monotonic()
+        interval = 0.02 if active_injections else live_interval
+        stop.wait(max(0, interval - time.monotonic() + tick))
 
-                # Slightly more responsive overlap check during active single-shot demo injection
-                iou_thresh = 0.12 if inj else 0.30
-                req_streak = 1 if inj else 3
 
-                active_pairs = set()
-                for i in range(len(vehicles)):
-                    for j in range(i + 1, len(vehicles)):
-                        pair = (i, j)
-                        if compute_iou(vehicles[i][1], vehicles[j][1]) > iou_thresh:
-                            active_pairs.add(pair)
-                            overlap_streaks[ch][pair] = overlap_streaks[ch].get(pair, 0) + 1
-                            sudden_stop = (
-                                (vehicles[i][3] > 6.0 and vehicles[i][2] < 3.0) or
-                                (vehicles[j][3] > 6.0 and vehicles[j][2] < 3.0) or
-                                (inj is not None)
-                            )
-                            if overlap_streaks[ch][pair] >= req_streak and (sudden_stop or inj):
-                                accident_detected = True
-                                for nb in norm_boxes:
-                                    nb["alert"] = True
+def telemetry():
+    now = time.time()
+    cams = []
+    for ch in ACTIVE_CAMS:
+        at = last_live.get(ch)
+        demo = ch in active_injections
+        online = bool(at and now - at < 6 and not demo)
+        cams.append(
+            dict(
+                camera_id=f"cam_{ch}",
+                name=f"Camera {ch}",
+                online=online,
+                last_frame=(
+                    datetime.fromtimestamp(at, timezone.utc).isoformat() if at else None
+                ),
+                fps=fps.get(ch, 0),
+                reconnecting=not PREVIEW and not online and not demo,
+                demo=demo,
+            )
+        )
+    jobs = list(Path(OUTPUT_DIR).glob("*.json"))
+    failed = 0
+    for job in jobs:
+        try:
+            failed += int(json.loads(job.read_text())["attempt"] > 0)
+        except (OSError, ValueError, KeyError):
+            continue
+    return dict(
+        site_id=SITE_ID,
+        cameras=cams,
+        metrics=dict(
+            inference_ms=latency,
+            pending=len(jobs),
+            failed=failed,
+            cpu=psutil.cpu_percent(),
+            ram=psutil.virtual_memory().percent,
+            disk=psutil.disk_usage(OUTPUT_DIR).percent,
+        ),
+    )
 
-                for pair in list(overlap_streaks[ch].keys()):
-                    if pair not in active_pairs:
-                        del overlap_streaks[ch][pair]
 
-                if inj and not accident_detected and len(vehicles) >= 1 and (now - inj.get("started_at", now)) > 1.5:
-                    accident_detected = True
-                    for nb in norm_boxes:
-                        nb["alert"] = True
+def heartbeat():
+    while not stop.is_set():
+        data = telemetry()
+        try:
+            data["metrics"]["mediamtx"] = not PREVIEW and requests.get(
+                "http://mediamtx:9997/v3/paths/list", timeout=2
+            ).ok
+        except requests.RequestException:
+            data["metrics"]["mediamtx"] = False
+        try:
+            requests.post(
+                NOC_WEBHOOK + "/api/heartbeat", headers=HEADERS, json=data, timeout=3
+            ).raise_for_status()
+        except requests.RequestException:
+            print("Heartbeat unavailable", flush=True)
+        stop.wait(5)
 
-            latest_boxes[ch] = norm_boxes
 
-            if accident_detected:
-                mode = cam_modes.get(ch, "muted")
-                with inject_lock:
-                    inj = active_injections.get(ch)
-                    if inj:
-                        # Single-shot guard: fire at most ONCE per injection_id
-                        if not inj["triggered"]:
-                            inj["triggered"] = True
-                            inj_id = inj["injection_id"]
-                            eff_mode = "armed" if mode == "armed" else "test"
-                            threading.Thread(target=handle_accident, args=(ch, now, frame, eff_mode, inj_id), daemon=True).start()
-                    elif mode in ("armed", "test") and now > cooldown_until[ch]:
-                        cooldown_until[ch] = now + 60
-                        threading.Thread(target=handle_accident, args=(ch, now, frame, mode, None), daemon=True).start()
+@asynccontextmanager
+async def lifespan(app):
+    if PREVIEW:
+        import numpy as np
+        model.predict(np.zeros((720, 1280, 3), dtype=np.uint8), device=INFER_DEVICE, verbose=False)
+    for ch in ACTIVE_CAMS:
+        threading.Thread(target=stream_reader, args=(ch,), daemon=True).start()
+    threading.Thread(target=ai_loop, daemon=True).start()
+    if NOC_WEBHOOK:
+        for video in (False, True):
+            threading.Thread(
+                target=worker, args=(OUTPUT_DIR, NOC_WEBHOOK, stop, video), daemon=True
+            ).start()
+        threading.Thread(target=heartbeat, daemon=True).start()
+    try:
+        yield
+    finally:
+        stop.set()
+        for proc in list(relays.values()):
+            if proc.poll() is None:
+                proc.terminate()
 
-        elapsed = time.time() - loop_start
-        if elapsed < 0.25:
-            time.sleep(0.25 - elapsed)
-
-        if now - last_stat_time >= 15.0:
-            fps = frames_processed / (now - last_stat_time)
-            print(f"[TELEMETRY] 28-Cam Throughput: {fps:.1f} FPS ({fps/len(ACTIVE_CAMS):.2f} FPS/cam) on {INFER_DEVICE}", flush=True)
-            frames_processed = 0
-            last_stat_time = now
 
 # --- FastAPI Demo Control API ---
-app = FastAPI(title="Addsoft Edge AI Demo Controller")
+app = FastAPI(lifespan=lifespan, title="Addsoft Edge AI Demo Controller")
+
+app.get("/api/health")(telemetry)
+
 
 class ModeUpdate(BaseModel):
     mode: str  # "muted" | "armed" | "test"
+
 
 class InjectRequest(BaseModel):
     ch: int
     clip: str
     auto_arm: bool = True
+    send_to_noc: bool = True
+
 
 @app.get("/state")
 def get_state():
     clips = sorted([os.path.basename(p) for p in glob.glob(f"{CLIPS_DIR}/*.mp4")])
     with inject_lock:
-        injs = {str(k): v for k, v in active_injections.items()}
+        injs = {str(k): v.copy() for k, v in active_injections.items()}
+        results = demo_results.copy()
     return {
-        "modes": {str(k): v for k, v in cam_modes.items()},
+        "modes": {
+            str(k): (
+                "test" if v == "muted" and injs.get(str(k), {}).get("auto_arm") else v
+            )
+            for k, v in cam_modes.items()
+        },
         "boxes": {str(k): v for k, v in latest_boxes.items()},
         "clips": clips,
         "injections": injs,
-        "device": INFER_DEVICE
+        "demo_results": results,
+        "detector_started": DETECTOR_STARTED,
+        "online": [
+            ch
+            for ch, at in last_live.copy().items()
+            if time.time() - at < 6 and ch not in active_injections
+        ],
+        "device": INFER_DEVICE,
     }
+
 
 @app.post("/mode/{ch}")
 def set_camera_mode(ch: int, body: ModeUpdate):
@@ -296,90 +562,126 @@ def set_camera_mode(ch: int, body: ModeUpdate):
         raise HTTPException(status_code=404, detail="Camera not active")
     if body.mode not in ("muted", "armed", "test"):
         raise HTTPException(status_code=400, detail="Invalid mode")
-    cam_modes[ch] = body.mode
+    with inject_lock:
+        cam_modes[ch] = body.mode
+        if ch in active_injections:
+            active_injections[ch]["auto_arm"] = False
     print(f"[CONTROL] CAM {ch} mode set to {body.mode.upper()}", flush=True)
     return {"ch": ch, "mode": body.mode}
 
+
 @app.post("/mute-all")
 def mute_all():
-    for ch in cam_modes:
-        cam_modes[ch] = "muted"
+    with inject_lock:
+        for ch, source in list(active_injections.items()):
+            finish_demo(ch, source, "stopped")
+        for ch in cam_modes:
+            cam_modes[ch] = "muted"
     print("[CONTROL] GLOBAL KILL SWITCH: All cameras MUTED", flush=True)
     return {"status": "all_muted"}
 
+
 @app.post("/clips/upload")
-async def upload_clip(file: UploadFile = File(...)):
+def upload_clip(file: UploadFile = File(...)):
     safe_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", file.filename or "clip.mp4")
     if not safe_name.lower().endswith(".mp4"):
         safe_name += ".mp4"
-    raw_path = f"/tmp/raw_{uuid.uuid4().hex[:8]}_{safe_name}"
-    out_path = f"{CLIPS_DIR}/{safe_name}"
+    safe_name = Path(safe_name).stem[:100] + ".mp4"
+    raw_path = os.path.join(tempfile.gettempdir(), f"raw_{uuid.uuid4().hex}.mp4")
 
     with open(raw_path, "wb") as f:
-        f.write(await file.read())
+        while chunk := file.file.read(1024**2):
+            if f.tell() + len(chunk) > 250 * 1024**2:
+                f.close()
+                os.remove(raw_path)
+                raise HTTPException(413, "Clip too large")
+            f.write(chunk)
 
-    # Auto-normalize to 1280x720, 25fps, H.264 Baseline, no B-frames, 1s GOP, 1:1 SAR for flawless WebRTC
-    cmd = [
-        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-        "-i", raw_path,
-        "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25",
-        "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.1",
-        "-pix_fmt", "yuv420p", "-g", "25", "-keyint_min", "25", "-sc_threshold", "0", "-bf", "0",
-        "-an", out_path
+    return normalize_clip(raw_path, safe_name)
+
+
+def normalize_clip(raw_path, safe_name, start=0, duration=0):
+    out_path = Path(CLIPS_DIR) / safe_name
+    if out_path.exists():
+        out_path = out_path.with_name(f"{out_path.stem}_{uuid.uuid4().hex[:8]}.mp4")
+    temp = out_path.with_name(f".{uuid.uuid4().hex}.part")
+    cmd = [FFMPEG, "-nostdin", "-y", "-hide_banner", "-loglevel", "error"]
+    if start > 0:
+        cmd += ["-ss", str(start)]
+    cmd += ["-i", raw_path]
+    if duration > 0:
+        cmd += ["-t", str(duration)]
+    cmd += [
+        "-vf",
+        "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25",
+        "-c:v",
+        "libx264",
+        "-profile:v",
+        "baseline",
+        "-level",
+        "3.1",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "25",
+        "-keyint_min",
+        "25",
+        "-sc_threshold",
+        "0",
+        "-bf",
+        "0",
+        "-an",
+        "-movflags", "+faststart", "-f", "mp4", str(temp),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    if os.path.exists(raw_path):
-        os.remove(raw_path)
-    if res.returncode != 0:
-        raise HTTPException(status_code=500, detail=f"FFmpeg normalize error: {res.stderr}")
-    return {"clip": safe_name, "status": "normalized"}
-
-def run_single_shot_injection(ch: int, clip_path: str, injection_id: str, prev_mode: str):
-    print(f"[INJECT] Playing single-shot {clip_path} on CAM {ch} (id={injection_id})", flush=True)
     try:
-        deadline = time.time() + 65.0
-        while time.time() < deadline:
-            with inject_lock:
-                cur = active_injections.get(ch)
-                if not cur or cur.get("injection_id") != injection_id:
-                    break
-            time.sleep(0.25)
+        res = subprocess.run(cmd, capture_output=True, timeout=180)
+        if res.returncode != 0 or not temp.exists() or temp.stat().st_size < 1024:
+            raise HTTPException(422, "Could not decode the clip. Check the video and trim range.")
+        temp.replace(out_path)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, "Conversion timed out. Try a shorter clip.")
     finally:
-        with inject_lock:
-            cur = active_injections.get(ch)
-            if cur and cur.get("injection_id") == injection_id:
-                active_injections.pop(ch, None)
-        cam_modes[ch] = prev_mode
-        print(f"[INJECT] Completed & restored live NVR feed on CAM {ch} (mode={prev_mode})", flush=True)
+        Path(raw_path).unlink(missing_ok=True)
+        temp.unlink(missing_ok=True)
+    return {"clip": out_path.name, "status": "normalized"}
+
 
 @app.post("/inject")
 def trigger_inject(req: InjectRequest):
     if req.ch not in cam_modes:
         raise HTTPException(status_code=404, detail="Camera not found")
     clip_path = f"{CLIPS_DIR}/{os.path.basename(req.clip)}"
-    if not os.path.exists(clip_path):
+    if not os.path.isfile(clip_path) or not clip_path.lower().endswith(".mp4"):
         raise HTTPException(status_code=404, detail="Clip file not found")
 
     with inject_lock:
         if req.ch in active_injections:
-            raise HTTPException(status_code=409, detail="Injection already running on this camera")
-        inj_id = uuid.uuid4().hex[:10]
-        prev_mode = cam_modes[req.ch]
-        if req.auto_arm and prev_mode == "muted":
-            cam_modes[req.ch] = "armed"
+            raise HTTPException(
+                status_code=409, detail="Injection already running on this camera"
+            )
+        inj_id = uuid.uuid4().hex
+        demo_results.pop(req.ch, None)
+        latest_boxes[req.ch] = []
         active_injections[req.ch] = {
+            "auto_arm": req.auto_arm,
+            "send_to_noc": req.send_to_noc,
+            "position": None,
+            "processed": None,
+            "samples": 0,
             "injection_id": inj_id,
-            "clip": os.path.basename(clip_path), "clip_path": clip_path,
+            "clip": os.path.basename(clip_path),
+            "clip_path": clip_path,
             "triggered": False,
-            "started_at": time.time()
+            "crowd_count": 0,
+            "started_at": time.time(),
         }
 
-    threading.Thread(
-        target=run_single_shot_injection,
-        args=(req.ch, clip_path, inj_id, prev_mode),
-        daemon=True
-    ).start()
-    return {"status": "started", "ch": req.ch, "injection_id": inj_id, "mode": cam_modes[req.ch]}
+    return {
+        "status": "started",
+        "ch": req.ch,
+        "injection_id": inj_id,
+        "mode": cam_modes[req.ch],
+    }
 
 
 class UrlClipRequest(BaseModel):
@@ -388,59 +690,68 @@ class UrlClipRequest(BaseModel):
     start_sec: float = 0.0
     duration_sec: float = 15.0
 
+
 @app.post("/clips/fetch-url")
 def fetch_clip_from_url(req: UrlClipRequest):
     url = req.url.strip()
     if not url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="Enter a valid http:// or https:// URL")
+        raise HTTPException(
+            status_code=400, detail="Enter a valid http:// or https:// URL"
+        )
 
     base_name = req.clip_name.strip() or f"yt_crash_{uuid.uuid4().hex[:6]}"
     safe_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", base_name)
     if not safe_name.lower().endswith(".mp4"):
         safe_name += ".mp4"
 
-    raw_path = f"/tmp/dl_{uuid.uuid4().hex[:8]}.mp4"
-    out_path = f"{CLIPS_DIR}/{safe_name}"
+    raw_path = os.path.join(tempfile.gettempdir(), f"dl_{uuid.uuid4().hex}.mp4")
 
-    # 1. Download best MP4/video up to 720p using yt-dlp
+    safe_name = Path(safe_name).stem[:100] + ".mp4"
+    # Download best MP4/video up to 720p using yt-dlp
+    formats = "bestvideo[height<=720][ext=mp4]/best[height<=720][ext=mp4]/best"
+    if PREVIEW:
+        from yt_dlp import YoutubeDL
+        options = dict(
+            format=formats, outtmpl=raw_path, quiet=True, noplaylist=True,
+            nopart=True, max_filesize=250 * 1024**2, socket_timeout=15,
+            retries=1, js_runtimes={"node": {}}, noprogress=True,
+        )
+        try:
+            with YoutubeDL(options) as downloader:
+                if downloader.download([url]) or not Path(raw_path).is_file():
+                    raise ValueError("Download unavailable")
+        except Exception as exc:
+            Path(raw_path).unlink(missing_ok=True)
+            print("Video download failed", type(exc).__name__, flush=True)
+            raise HTTPException(422, "Unable to retrieve this link. Try a public video or upload a local MP4.") from None
+        return normalize_clip(raw_path, safe_name, req.start_sec, req.duration_sec)
     dl_cmd = [
-        "yt-dlp", "--no-playlist",
-        "-f", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best",
-        "--merge-output-format", "mp4",
-        "-o", raw_path,
-        url
+        "yt-dlp",
+        "--ignore-config", "--no-part", "--max-filesize", "250M",
+        "--no-playlist",
+        "-f",
+        formats,
+        "-o",
+        raw_path,
+        url,
     ]
-    dl_res = subprocess.run(dl_cmd, capture_output=True, text=True, timeout=120)
+    try:
+        dl_res = subprocess.run(dl_cmd, capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        Path(raw_path).unlink(missing_ok=True)
+        raise HTTPException(504, "Download timed out. Upload a local MP4 instead.")
     if dl_res.returncode != 0 or not os.path.exists(raw_path):
-        raise HTTPException(status_code=500, detail=f"yt-dlp download failed: {dl_res.stderr[-300:]}")
+        Path(raw_path).unlink(missing_ok=True)
+        raise HTTPException(422, "Could not download this link. Check video availability or upload the MP4 directly.")
 
-    # 2. Trim & normalize to 1280x720, 25fps, H.264 Baseline, 1:1 SAR, no B-frames
-    ff_cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
-    if req.start_sec > 0:
-        ff_cmd += ["-ss", str(req.start_sec)]
-    ff_cmd += ["-i", raw_path]
-    if req.duration_sec > 0:
-        ff_cmd += ["-t", str(req.duration_sec)]
-    ff_cmd += [
-        "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25",
-        "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.1",
-        "-pix_fmt", "yuv420p", "-g", "25", "-keyint_min", "25", "-sc_threshold", "0", "-bf", "0",
-        "-an", out_path
-    ]
-    ff_res = subprocess.run(ff_cmd, capture_output=True, text=True)
-    if os.path.exists(raw_path):
-        os.remove(raw_path)
-    if ff_res.returncode != 0:
-        raise HTTPException(status_code=500, detail=f"FFmpeg normalize failed: {ff_res.stderr}")
-
-    return {"clip": safe_name, "status": "normalized"}
+    return normalize_clip(raw_path, safe_name, req.start_sec, req.duration_sec)
 
 
 @app.get("/clips/file/{clip_name}")
 def serve_clip_file(clip_name: str):
     safe = os.path.basename(clip_name)
     path = f"{CLIPS_DIR}/{safe}"
-    if not os.path.exists(path):
+    if not os.path.isfile(path) or not path.lower().endswith(".mp4"):
         raise HTTPException(status_code=404, detail="Clip file not found")
     return FileResponse(path, media_type="video/mp4")
 
@@ -449,7 +760,7 @@ def serve_clip_file(clip_name: str):
 def delete_clip_file(clip_name: str):
     safe = os.path.basename(clip_name)
     path = f"{CLIPS_DIR}/{safe}"
-    if not os.path.exists(path):
+    if not os.path.isfile(path) or not path.lower().endswith(".mp4"):
         raise HTTPException(status_code=404, detail="Clip file not found")
     os.remove(path)
     return {"status": "deleted", "clip": safe}
@@ -458,12 +769,14 @@ def delete_clip_file(clip_name: str):
 @app.post("/inject/stop/{ch}")
 def stop_injection(ch: int):
     with inject_lock:
-        inj = active_injections.pop(ch, None)
+        inj = active_injections.get(ch)
+        if inj:
+            finish_demo(ch, inj, "stopped")
     if not inj:
         return {"status": "not_running", "ch": ch}
     print(f"[INJECT] Manually stopped injection on CAM {ch}", flush=True)
     return {"status": "stopped", "ch": ch}
 
+
 if __name__ == "__main__":
-    threading.Thread(target=ai_loop, daemon=True).start()
     uvicorn.run(app, host="0.0.0.0", port=8080, log_level="warning")

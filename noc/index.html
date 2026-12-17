@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -68,10 +68,18 @@
     .triage-inputs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; }
     .triage-inputs select, .triage-inputs input { background: #1e293b; color: #fff; border: 1px solid #475569; border-radius: 6px; padding: 7px 10px; font-size: 12px; }
     .triage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .triage-actions button:disabled { opacity: .48; cursor: not-allowed; }
+    #triageStatus { color: #cbd5e1; font-size: 13px; margin-top: 8px; }
     .audit-trail { grid-column: 1 / -1; font-size: 11px; color: #94a3b8; background: #060911; padding: 8px 12px; border-radius: 6px; border: 1px solid #1e293b; }
-  </style>
+  #desk,dialog{padding:12px;color:#cbd5e1;background:#101c30;font:12px/1.6 system-ui} .tools,.triage-actions,.triage-inputs{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px} #desk :is(input,select,button),dialog button,#operator{max-width:155px;background:#172940;color:white;border:1px solid #405774;border-radius:5px;padding:5px;font-size:11px} #desk a{color:#67e8f9} #panel{white-space:pre-wrap;overflow:auto;max-height:70vh} .gridmap{position:relative;width:min(65vw,600px);height:360px;background:repeating-linear-gradient(0deg,#234 0 1px,transparent 1px 36px),repeating-linear-gradient(90deg,#234 0 1px,transparent 1px 36px)} .inc-id{font-size:11px;overflow-wrap:anywhere} .triage-modal{overflow:auto} #notice{color:#fda4af}
+</style>
 </head>
 <body>
+  <div id="incoming" popover="manual" role="alert" hidden
+       style="position:fixed;inset:12px 12px auto auto;z-index:999;margin:0;padding:14px;background:#991b1b;color:white;border:1px solid #fecaca;border-radius:10px;box-shadow:0 8px 32px #0008">
+    <strong id="incomingText"></strong>
+    <div style="margin-top:8px">Finish your review or minimize it to open the next alert.</div>
+  </div>
   <header>
     <div class="brand">
       <div class="addsoft-logo" id="addsoftlogo" title="Addsoft Technologies Limited">
@@ -86,7 +94,7 @@
         </div>
       </div>
       <div class="brand-title">
-        <h1>I3C UNIFIED COMMAND &amp; CONTROL CENTER</h1>
+        <h1>U3C UNIFIED COMMAND &amp; CONTROL CENTER</h1>
         <span id="nocClock">Federated Edge AI Telemetry • Node: ctc-srv10 (192.168.3.203)</span>
       </div>
     </div>
@@ -118,11 +126,43 @@
         <h2>🚨 Incident Triage Queue</h2>
         <span class="count-badge" id="unackCount">0 NEW</span>
       </div>
+<section id="desk">
+      <div id="metrics" aria-live="polite">Connecting to NOC...</div>
+      <div class="tools">
+        <button id="sound">Enable sound</button>
+        <a href="/noc-api/api/reports">CSV | all</a>
+        <button onclick="showHealth()">Health</button>
+        <button onclick="showMap()">Map</button>
+      </div>
+      <div class="tools" id="filters">
+        <input type="search" id="query" placeholder="Search incidents">
+        <input id="camera" placeholder="Camera ID">
+        <select id="status"><option value="">All states</option></select>
+        <select id="priority"><option value="">All priorities</option></select>
+        <select id="mode"><option value="">Demo + live</option><option>DEMO</option><option>LIVE</option></select>
+        <label>From IST <input id="since" type="datetime-local"></label>
+        <label>Until IST <input id="until" type="datetime-local"></label>
+      </div>
+      <div id="notice" role="status"></div>
+      </section>
+      <dialog id="detail"><button onclick="this.parentElement.close()">Close</button><div id="panel"></div></dialog>
       <div class="incident-list" id="incidentList">
         <div style="font-size:12px; color:#64748b; text-align:center; padding:24px;">Monitoring federated edge nodes...</div>
       </div>
     </aside>
   </div>
+
+  <dialog id="clipDrill" style="width:min(620px,92vw);border:1px solid #475569;border-radius:12px">
+    <button class="btn" style="float:right" onclick="el('clipDrill').close()">Cancel</button>
+    <h2 style="margin:0">Manual video drill</h2>
+    <p>Choose a saved video. Pause or scrub to the incident frame. The NOC will save that frame and the selected recording as a manual simulation.</p>
+    <select aria-label="Recording" id="drillFile" onchange="loadDrillClip()" style="width:70%;padding:6px"></select>
+    <select aria-label="Demo camera" id="drillCamera" style="padding:6px"></select>
+    <video controls playsinline muted preload="auto" id="drillPlayer" style="display:block;width:100%;max-height:45vh;background:black;margin:10px 0"></video>
+    <p id="drillMessage" role="status"></p>
+    <button class="btn btn-warn" id="drillSave" onclick="saveDrill(true)">Capture frame &amp; video</button>
+    <button class="btn" id="drillEmpty" onclick="saveDrill(false)">Test without media</button>
+  </dialog>
 
   <div class="modal-backdrop" id="triageModal">
     <div class="triage-modal">
@@ -132,18 +172,19 @@
       </div>
       <div class="modal-body">
         <div class="stage-box">
-          <div class="stage-label">Stage 1 • Edge AI Collision Snapshot &amp; GIS Telemetry</div>
+          <div class="stage-label">Stage 1 • Incident snapshot &amp; location</div>
           <div class="media-frame" id="modalSnapshotBox"></div>
-          <div style="font-size:12px; color:#cbd5e1;" id="modalGisMeta"></div>
+          <div id="modalGisMeta"></div>
         </div>
         <div class="stage-box">
-          <div class="stage-label">Stage 2 • Live Relayed 4MP WebRTC Verification Feed</div>
+          <div class="stage-label" id="mediaLabel">Stage 2 • Relayed WebRTC feed</div>
+          <video hidden controls playsinline id="videoEvidence" style="width:100%;max-height:260px;background:black"></video>
           <div class="media-frame" id="modalLiveStreamBox"></div>
           <div style="font-size:11px; color:#94a3b8;" id="modalStreamUrl"></div>
         </div>
         <div class="stage-3">
           <div class="triage-inputs">
-            <select id="dispatchUnitSelect">
+            <input id="operator" aria-label="Operator"><select id="dispatchUnitSelect">
               <option value="PCR Van + 108 Ambulance">Dispatch: PCR Van + 108 Ambulance</option>
               <option value="Traffic Interceptor + Crane">Dispatch: Traffic Interceptor + Recovery Crane</option>
               <option value="Fire Tender + Trauma Unit">Dispatch: Fire Tender + Trauma Unit</option>
@@ -151,10 +192,14 @@
             <input type="text" id="triageNotesInput" placeholder="Operator field notes / badge ID..." style="min-width:220px;">
           </div>
           <div class="triage-actions">
-            <button class="btn btn-warn" onclick="submitTriage('acknowledge')">👁 Acknowledge</button>
-            <button class="btn btn-danger" onclick="submitTriage('escalate')">🚓 Escalate &amp; Dispatch</button>
-            <button class="btn btn-success" onclick="submitTriage('resolve')">✅ Mark Resolved</button>
+            <button class="btn btn-warn" data-action="acknowledge">👁 Acknowledge</button>
+            <button class="btn" data-action="verify">Verify</button>
+            <button class="btn" data-action="dispatch">Simulate dispatch</button>
+            <button class="btn" data-action="reject">Reject</button>
+            <button class="btn" data-action="close">Close</button>
+            <button class="btn btn-success" data-action="resolve">✅ Mark Resolved</button>
           </div>
+          <div role="status" id="triageStatus"></div>
         </div>
         <div class="audit-trail" id="modalAuditTrail"></div>
       </div>
@@ -185,7 +230,7 @@
       ]
     ];
     let currentZone = 0, autoShuffle = true, incidentsCache = [], activeIncident = null;
-    const autoPoppedIds = new Set();
+
 
     function initPreWarmedZones() {
       ZONES.forEach((cams, zIdx) => {
@@ -207,71 +252,336 @@
       document.getElementById('shuffleToggleBtn').textContent = autoShuffle ? '⏯ Auto-Shuffle: ON (20s)' : '⏸ Auto-Shuffle: PAUSED';
     }
     setInterval(() => {
-      document.getElementById('nocClock').textContent = `Federated Edge AI Telemetry • ${new Date().toLocaleTimeString()} IST • Node: ctc-srv10`;
+      document.getElementById('nocClock').textContent = `Federated Edge AI Telemetry • ${new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})} IST • Node: ctc-srv10`;
     }, 1000);
     setInterval(() => { if (autoShuffle && !activeIncident) selectZone((currentZone + 1) % ZONES.length); }, 20000);
 
-    async function pollIncidents() {
+    const el = id => document.getElementById(id);
+    const modeOf = i => i.is_simulated ? 'DEMO' : 'LIVE';
+    const eventLabel = i => i.event_type==='crowd_alert' ? 'Crowd alert | '+i.person_count+' people'
+      : i.cyclist_fall ? 'Suspected cyclist fall'
+      : i.model_name ? 'Suspected collision' : i.event_type||'Legacy event';
+    let audio, audible = false, busy = false;
+    const seen = new Set();
+    el('sound').onclick = async () => {
+      audio ||= new AudioContext();
+      await audio.resume();
+      audible = !audible;
+      el('sound').textContent = audible ? 'Mute' : 'Enable sound';
+    };
+    function beep() {
+      if (!audible) return;
+      const tone = audio.createOscillator(), gain = audio.createGain();
+      gain.gain.value = .08;
+      tone.connect(gain).connect(audio.destination);
+      tone.start();
+      tone.stop(audio.currentTime+.35);
+    }
+    function matches(i) {
+      const value = key => el(key).value;
+      return ['status','priority'].every(k => !value(k)||value(k)===i[k])
+        && (!value('mode')||value('mode')===modeOf(i))
+        && i.camera_id.toLowerCase().includes(value('camera').toLowerCase())
+        && [i.id,i.zone,i.site_id,i.operator,i.notes,eventLabel(i)].join(' ').toLowerCase().includes(value('query').toLowerCase())
+        && (!value('since')||i.epoch*1000>=Date.parse(value('since')+':00+05:30'))
+        && (!value('until')||i.epoch*1000<Date.parse(value('until')+':00+05:30')+60000);
+    }
+    el('filters').oninput = renderIncidentQueue;
+    async function get(path) {
+      const res = await fetch('/noc-api/api/'+path,{signal:AbortSignal.timeout(7000)});
+      if (!res.ok) throw Error('NOC HTTP '+res.status);
+      return res.json();
+    }
+    async function showHealth() {
+      const panel = el('panel');
+      panel.textContent = 'Checking...';
+      el('detail').showModal();
       try {
-        const res = await fetch('/noc-api/api/incidents');
-        if (!res.ok) return;
-        const data = await res.json();
-        incidentsCache = data.incidents || [];
+        const [s,c] = await Promise.all([get('system/status'),get('cameras')]);
+        panel.textContent = JSON.stringify(s,null,2)+'\n'+c.cameras.map(x=>
+          [x.site_id,x.camera_id,x.name,x.demo?'DEMO':x.online?'ONLINE':'OFFLINE',x.fps+' fps',
+           x.reconnecting?'reconnecting':'','frame '+(x.last_frame||'?'),'heartbeat '+x.last_heartbeat].join(' | ')).join('\n');
+      } catch(e) { panel.textContent = e.message; }
+    }
+    function showMap() {
+      const panel = el('panel');
+      panel.textContent = 'Configured camera locations | offline coordinate grid | north up';
+      el('detail').showModal();
+      const rows = incidentsCache.filter(i=>matches(i)&&Number.isFinite(i.latitude)&&Number.isFinite(i.longitude));
+      if (!rows.length) { panel.append(' | No mapped cameras in selection'); return; }
+      const grid = document.createElement('div');
+      grid.className='gridmap';
+      panel.append(grid);
+      const xs=rows.map(i=>i.longitude), ys=rows.map(i=>i.latitude);
+      const span=Math.max(.001,Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
+      const coords = new Set();
+      rows.forEach(i=>{
+        const key=i.latitude+', '+i.longitude;
+        const btn=document.createElement('button');
+        btn.textContent=modeOf(i)+' '+i.camera_id+' | '+key+' | '+i.id;
+        btn.onclick=()=>{el('detail').close();openTriageModal(i)};
+        panel.append(btn,document.createElement('br'));
+        if (coords.has(key)) return;
+        coords.add(key);
+        const mark=document.createElement('button');
+        mark.style.cssText='position:absolute;left:'+(5+85*(i.longitude-Math.min(...xs))/span)+'%;bottom:'+(5+85*(i.latitude-Math.min(...ys))/span)+'%';
+        mark.textContent=i.camera_id;
+        mark.onclick=btn.onclick;
+        grid.append(mark);
+      });
+    }
+    const waiting = new Map();
+    function presentNext() {
+      const popup=el('incoming');
+      const next=[...waiting.values()].find(i=>!i.is_simulated) || waiting.values().next().value;
+      if (next && !activeIncident && !el('detail').open && !el('clipDrill').open) {
+        openTriageModal(next);
+        return;
+      }
+      if (!next) {
+        if (popup.hidePopover && popup.matches(':popover-open')) popup.hidePopover();
+        popup.hidden=true;
+        return;
+      }
+      el('incomingText').textContent=modeOf(next)+' | '+eventLabel(next)+' | '+next.site_id+' / '+next.camera_id+' | '+waiting.size+' new incident(s)';
+      popup.hidden=false;
+      if (popup.showPopover && !popup.matches(':popover-open')) popup.showPopover();
+    }
+    function announce(incident) {
+      if (incident.status!=='NEW' || seen.has(incident.id)) return;
+      seen.add(incident.id);
+      if (incident.is_simulated && (!matches(incident) || el('clipDrill').open)) return;
+      waiting.set(incident.id,incident);
+      presentNext();
+      beep();
+    }
+    for (const name of ['detail','clipDrill']) el(name).addEventListener('close',presentNext);
+    if (window.EventSource) {
+      const alerts=new EventSource('/noc-api/api/incident-stream');
+      alerts.onmessage=event=>{
+        const incident=JSON.parse(event.data);
+        if (!incidentsCache.some(i=>i.id===incident.id)) incidentsCache.unshift(incident);
+        announce(incident);
         renderIncidentQueue();
-        const newestNew = incidentsCache.find(i => i.status === 'NEW' && !autoPoppedIds.has(i.id));
-        if (newestNew) { autoPoppedIds.add(newestNew.id); openTriageModal(newestNew); }
-      } catch (e) {}
+      };
+      alerts.onopen=()=>pollIncidents();
+    }
+    async function pollIncidents() {
+      if (busy) return;
+      busy=true;
+      try {
+        const [data,m] = await Promise.all([get('incidents'),get('analytics')]);
+        incidentsCache=data.incidents;
+        el('metrics').textContent = 'All '+m.total+' | Active '+m.active+' | Critical '+m.critical+' | Resolved '+m.resolved+
+          ' | Cameras '+m.online+' online / '+m.offline+' offline | Mean ack '+(m.avg_ack_s??'?')+' s';
+        for (const k of ['status','priority']) for (const value of new Set(incidentsCache.map(i=>i[k]))) {
+          if (![...el(k).options].some(o=>o.value===value)) el(k).add(new Option(value,value));
+        }
+        renderIncidentQueue();
+        for (const i of incidentsCache) {
+          if (i.status!=='NEW') waiting.delete(i.id);
+        }
+        presentNext();
+        const fresh=incidentsCache.filter(i=>i.status==='NEW'&&!seen.has(i.id));
+        fresh.sort((a,b)=>Number(a.is_simulated)-Number(b.is_simulated)).forEach(announce);
+        const current = incidentsCache.find(i=>i.id===activeIncident?.id);
+        if (current?.video && !activeIncident.video) showVideo(current);
+        if (current && !pendingTriage.has(current.id) && current.history.length > activeIncident.history.length)
+          updateTriageStatus(current);
+        el('notice').textContent='';
+      } catch(e) { el('notice').textContent='Updates paused | '+e.message; }
+      finally { busy=false; }
     }
     function renderIncidentQueue() {
-      const list = document.getElementById('incidentList');
-      const newCount = incidentsCache.filter(i => i.status === 'NEW').length;
-      const badge = document.getElementById('unackCount');
-      badge.textContent = `${newCount} NEW`;
-      badge.style.background = newCount > 0 ? '#dc2626' : '#334155';
-      if (!incidentsCache.length) return;
-      list.innerHTML = incidentsCache.map(inc => `
-        <div class="inc-card status-${inc.status}" onclick='openTriageModalById("${inc.id}")'>
-          <div class="inc-top"><span class="inc-id">${inc.id}</span><span class="status-pill pill-${inc.status}">${inc.status}</span></div>
-          <div class="inc-meta"><strong>${inc.site_id} • ${inc.camera_id.toUpperCase()}</strong><br>${inc.zone}</div>
-          <div class="inc-time">${inc.timestamp}${inc.dispatch_unit ? ' • 🚓 ' + inc.dispatch_unit : ''}</div>
-        </div>
-      `).join('');
+      const list=el('incidentList');
+      list.replaceChildren();
+      el('unackCount').textContent=incidentsCache.filter(i=>i.status==='NEW').length+' NEW';
+      for (const i of incidentsCache.filter(matches)) {
+        const card=document.createElement('div');
+        card.className='inc-card status-'+i.status;
+        card.onclick=()=>openTriageModal(i);
+        for (const [cls,line] of [['inc-top',modeOf(i)+' MODE | '+i.status+' | '+i.priority],
+          ['inc-meta',eventLabel(i)],['inc-meta',i.site_id+' / '+i.camera_id+' | '+i.zone],['inc-time',i.timestamp],['inc-id',i.id]]) {
+          const node=document.createElement('div');
+          node.className=cls;
+          node.textContent=line;
+          card.append(node);
+        }
+        list.append(card);
+      }
+      if (!list.children.length) list.textContent='No matching incidents';
+    }
+    function showVideo(i) {
+      const v=el('videoEvidence');
+      const local = document.body.dataset.preview === 'true' || ['localhost','127.0.0.1'].includes(location.hostname);
+      const recorded = i.is_simulated && (i.video || local);
+      el('modalLiveStreamBox').style.display = recorded ? 'none' : 'flex';
+      el('mediaLabel').textContent = recorded ? 'Stage 2 • Recorded evidence' : 'Stage 2 • Relayed WebRTC feed';
+      if (recorded) {
+        el('modalLiveStreamBox').replaceChildren();
+        el('modalStreamUrl').textContent = i.video ? 'Press play to review the recording.' :
+          i.snapshot ? 'Recording not attached yet. This view updates automatically.' : 'This test alert has no recording.';
+      }
+      v.hidden=!i.video;
+      if (i.video) v.src='/noc-api/api/evidence/'+encodeURIComponent(i.video);
+      else v.removeAttribute('src');
+      activeIncident.video=i.video;
     }
     function openTriageModalById(id) { const f = incidentsCache.find(i => i.id === id); if (f) openTriageModal(f); }
-    function openTriageModal(inc) {
+    const pendingTriage = new Set();
+    const actionTargets = {acknowledge:'ACKNOWLEDGED', verify:'VERIFIED', dispatch:'DISPATCHED',
+                           reject:'REJECTED', close:'CLOSED', resolve:'RESOLVED'};
+    document.querySelectorAll('.triage-actions button').forEach(btn=>{
+      btn.onclick=()=>submitTriage(btn.dataset.action);
+    });
+    function updateTriageStatus(inc, message='') {
       activeIncident = inc;
-      document.getElementById('modalHeaderTitle').textContent = `🚨 ${inc.status} COLLISION ALERT — ${inc.id} (${inc.site_id} / ${inc.camera_id.toUpperCase()})`;
+      const manual=inc.injection_id?.startsWith('manual-');
+      el('modalHeaderTitle').textContent=modeOf(inc)+' MODE / '+inc.status+' / '+(manual?'Manual video drill':eventLabel(inc))+' / '+inc.camera_id;
+      el('modalAuditTrail').textContent=inc.history.map(h=>[h.ts,h.action,h.notes].join(' ')).join(' > ');
+      const final = ['CLOSED','REJECTED'].includes(inc.status);
+      const saving = pendingTriage.has(inc.id);
+      document.querySelectorAll('.triage-actions button').forEach(btn=>{
+        btn.disabled = saving || final || inc.status==='ESCALATED' || actionTargets[btn.dataset.action]===inc.status;
+      });
+      el('triageStatus').textContent = final ? 'This incident is '+inc.status.toLowerCase()+'. No further actions are available.'
+        : saving ? 'Saving…' : message || (inc.status==='ESCALATED' ? 'No actions available for escalated incidents.' :
+        'Reject and Close are final. Use Minimize to leave without changing the status.');
+    }
+    function openTriageModal(inc) {
+      updateTriageStatus(inc);
+      waiting.delete(inc.id);
+      presentNext();
+      showVideo(inc);
+      el("operator").value=inc.operator||"NOC Supervisor";
       const snapBox = document.getElementById('modalSnapshotBox');
       snapBox.innerHTML = inc.snapshot
-        ? `<img src="/noc-api/api/evidence/${encodeURIComponent(inc.snapshot)}" alt="Collision Snapshot">`
-        : `<div style="color:#94a3b8; font-size:12px; padding:16px; text-align:center;">Drill Alert (No snapshot attached — see live WebRTC stream on right)</div>`;
-      document.getElementById('modalGisMeta').innerHTML = `<strong>Corridor:</strong> ${inc.corridor} &nbsp;|&nbsp; <strong>GPS:</strong> ${inc.coords} &nbsp;|&nbsp; <strong>Detected:</strong> ${inc.timestamp}`;
-      document.getElementById('modalLiveStreamBox').innerHTML = `<iframe src="http://${NOC_HOST}:8889/${inc.stream_path}/"></iframe>`;
-      document.getElementById('modalStreamUrl').textContent = `Relayed WebRTC Endpoint: http://${NOC_HOST}:8889/${inc.stream_path}/`;
+        ? `<img src="/noc-api/api/evidence/${encodeURIComponent(inc.snapshot)}" alt="Incident snapshot">`
+        : `<div style="color:#94a3b8; font-size:12px; padding:16px; text-align:center;">No snapshot available</div>`;
+      el('modalGisMeta').textContent=[inc.id,inc.corridor,inc.latitude!=null?'Camera '+inc.latitude+', '+inc.longitude:'Site reference '+inc.coords,inc.timestamp,inc.model_name,inc.vehicle_count!=null?'Vehicles '+inc.vehicle_count+' '+(inc.vehicle_types||[]).join(', '):'',inc.vehicle_detection_confidence!=null?'Top vehicle confidence '+inc.vehicle_detection_confidence:''].filter(Boolean).join(' / ');
+      if (el('modalLiveStreamBox').style.display !== 'none') {
+        const feed=document.createElement("iframe");
+        feed.src=inc.live_url;
+        el("modalLiveStreamBox").replaceChildren(feed);
+        document.getElementById('modalStreamUrl').textContent = `Relayed WebRTC Endpoint: ${inc.live_url}`;
+      }
       document.getElementById('triageNotesInput').value = inc.notes || '';
-      document.getElementById('modalAuditTrail').innerHTML = `<strong>Audit Trail:</strong> ` + (inc.history || []).map(h => `[${h.ts}] ${h.action}`).join(' &rarr; ');
+      el('dispatchUnitSelect').value=inc.dispatch_unit || el('dispatchUnitSelect').options[0].value;
       document.getElementById('triageModal').classList.add('active');
     }
     function closeTriageModal() {
       document.getElementById('triageModal').classList.remove('active');
       document.getElementById('modalLiveStreamBox').innerHTML = '';
+      el('videoEvidence').pause();
       activeIncident = null;
+      presentNext();
     }
     async function submitTriage(action) {
-      if (!activeIncident) return;
-      const res = await fetch(`/noc-api/api/incidents/${activeIncident.id}/triage`, {
+      const inc = activeIncident;
+      if (!inc || pendingTriage.has(inc.id) || ['CLOSED','REJECTED','ESCALATED'].includes(inc.status)
+          || actionTargets[action]===inc.status) return;
+      pendingTriage.add(inc.id);
+      updateTriageStatus(inc);
+      let message='';
+      try {
+      const res = await fetch(`/noc-api/api/incidents/${inc.id}/triage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action,
-          operator: 'NOC Supervisor',
+          operator: el('operator').value,
           dispatch_unit: document.getElementById('dispatchUnitSelect').value,
           notes: document.getElementById('triageNotesInput').value
         })
       });
-      if (res.ok) { const d = await res.json(); await pollIncidents(); openTriageModal(d.incident); }
+      const data=await res.json();
+      if (!res.ok && res.status!==409) throw Error(data.detail?.[0]?.msg || data.detail || 'HTTP '+res.status);
+      const updated = res.status===409 ? await get('incidents/'+inc.id) : data.incident;
+      const record = updated.incident || updated;
+      incidentsCache = incidentsCache.map(i=>i.id===inc.id ? record : i);
+      if (activeIncident?.id===inc.id) activeIncident=record;
+      } catch(e) {
+        message='Could not save action. '+e.message;
+      } finally {
+        pendingTriage.delete(inc.id);
+        if (activeIncident?.id===inc.id) updateTriageStatus(activeIncident,message);
+        pollIncidents();
+      }
     }
-    async function triggerDemoDrill() { await fetch('/noc-api/api/test-incident', { method: 'POST' }); await pollIncidents(); }
+    let drillKey;
+    el('clipDrill').onclose=()=>el('drillPlayer').pause();
+    function loadDrillClip() {
+      const file=el('drillFile').value, player=el('drillPlayer');
+      el('drillSave').disabled=!file;
+      el('drillMessage').textContent=file?'Select the frame to capture.':'Upload a clip on the Edge wall first.';
+      if (file) player.src='/control/clips/file/'+encodeURIComponent(file);
+      else player.removeAttribute('src');
+    }
+    async function triggerDemoDrill() {
+      if (document.body.dataset.preview !== 'true' && !['localhost','127.0.0.1'].includes(location.hostname)) return saveDrill(false);
+      const state=await fetch('/control/state').then(r=>r.ok?r.json():null).catch(()=>null);
+      if (!state) return saveDrill(false);
+      const last=Object.entries(state.demo_results||{}).sort((a,b)=>b[1].finished_at-a[1].finished_at)[0];
+      el('drillFile').replaceChildren(...state.clips.map(f=>new Option(f,f)));
+      el('drillCamera').replaceChildren(...Object.keys(state.modes).map(ch=>new Option('CAM '+ch,ch)));
+      if (last && state.clips.includes(last[1].clip)) {
+        el('drillFile').value=last[1].clip;
+        el('drillCamera').value=last[0];
+      }
+      drillKey='manual-'+Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('');
+      loadDrillClip();
+      el('clipDrill').showModal();
+    }
+    async function saveDrill(media) {
+      const dialog=el('clipDrill'), player=el('drillPlayer'), message=el('drillMessage');
+      const controls=dialog.querySelectorAll('select,button');
+      controls.forEach(c=>c.disabled=true);
+      const post=async (path,body)=>{
+        const res=await fetch('/noc-api/api/'+path,{method:'POST',body});
+        if (!res.ok) throw Error('Could not save '+path+' (HTTP '+res.status+')');
+        return res.json();
+      };
+      try {
+        let id;
+        if (media) {
+          player.pause();
+          if (player.readyState<2||player.seeking) throw Error('Wait for the selected frame to appear.');
+          const canvas=document.createElement('canvas');
+          canvas.width=player.videoWidth; canvas.height=player.videoHeight;
+          canvas.getContext('2d').drawImage(player,0,0);
+          const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.94));
+          if (!jpeg) throw Error('Frame unavailable. Try another position.');
+          message.textContent='Saving the snapshot and recording…';
+          const response=await fetch(player.currentSrc);
+          if (!response.ok) throw Error('Recording unavailable.');
+          const video=await response.blob();
+          if (video.size>128*1024*1024) throw Error('Choose a shorter clip under 128 MB.');
+          const form=()=>{const f=new FormData(); f.set('site_id','CTC_OFFICE_01'); f.set('camera_id','cam_'+el('drillCamera').value); return f;};
+          const alertBody=form();
+          alertBody.set('timestamp',Date.now()/1000);
+          alertBody.set('is_simulated','true');
+          alertBody.set('injection_id',drillKey);
+          alertBody.set('snapshot',jpeg,'frame.jpg');
+          id=(await post('accident-alert',alertBody)).incident_id;
+          const archive=form();
+          archive.set('incident_id',id);
+          archive.set('video',video,'recording.mp4');
+          await post('upload-evidence',archive);
+        } else id=(await post('test-incident')).incident.id;
+        if (dialog.open) dialog.close();
+        const record=await get('incidents/'+id);
+        if (!seen.has(id)) beep();
+        seen.add(id);
+        openTriageModal(record);
+        await pollIncidents();
+      } catch(e) {
+        if (dialog.open) message.textContent=e.message;
+        else alert(e.message);
+      } finally {
+        controls.forEach(c=>c.disabled=false);
+        el('drillSave').disabled=!el('drillFile').value;
+      }
+    }
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTriageModal(); });
     initPreWarmedZones(); pollIncidents(); setInterval(pollIncidents, 2000);
   </script>

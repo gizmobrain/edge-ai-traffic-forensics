@@ -15,8 +15,8 @@
         dest: "{{ item.dest }}"
         mode: "0644"
       loop:
-        - { src: "../noc/Caddyfile", dest: "/opt/reverse-proxy/Caddyfile" }
-        - { src: "../noc/index.html", dest: "/opt/reverse-proxy/index.html" }
+        - { src: "../noc/Caddyfile", dest: "/opt/caddy-proxy/Caddyfile" }
+        - { src: "../noc/index.html", dest: "/opt/caddy-proxy/index.html" }
 
     - name: Restart noc-receiver and caddy-proxy
       ansible.builtin.command:

@@ -3,6 +3,15 @@
   hosts: edge_nodes
   become: yes
   tasks:
+    - name: Check private camera file before updating
+      ansible.builtin.stat:
+        path: /opt/traffic-ai/mediamtx.private.yml
+      register: private_config
+
+    - name: Require local camera configuration
+      ansible.builtin.assert:
+        that: private_config.stat.isreg | default(false)
+
     - name: Pull latest code from GitHub
       ansible.builtin.git:
         repo: "https://github.com/gizmobrain/edge-ai-traffic-forensics.git"

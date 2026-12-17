@@ -1,0 +1,16 @@
+services:
+  noc-receiver:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8095:8095"]
+    volumes: ["./evidence:/evidence"]
+    environment:
+      - NOC_PUBLIC_HOST
+      - EDGE_KEY
+      - OPERATOR_KEY
+      - CAMERA_LOCATIONS
+      - ENABLE_EXTERNAL_ALERTS=0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost',8095),3).close()"]
+      interval: 30s
+      timeout: 5s
