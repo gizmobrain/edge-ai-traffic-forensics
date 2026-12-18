@@ -4,7 +4,7 @@ U3C analyzes traffic video at the Edge and sends suspected incidents to a centra
 
 **Start here:** [Local setup](#local-setup) · [Run a demo](#run-a-demo) · [API and evidence](#api-and-evidence) · [Verification](#verification) · [Deployment guide](DEMO.md)
 
-## How it works
+## How it works...
 
 1. The Edge service reads a saved clip or, in a deployed installation, an RTSP feed from MediaMTX.
 2. YOLOv8n runs through OpenVINO to detect people and vehicles. Per-camera rules follow motion across frames to flag possible impacts, rollovers, motorcycle or bicycle falls and crowds.
