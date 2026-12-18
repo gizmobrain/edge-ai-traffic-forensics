@@ -57,7 +57,7 @@ active_injections = {}  # ch -> {"injection_id": str, "clip": str, "triggered": 
 inject_lock = threading.Lock()
 
 def stream_reader(ch):
-    rtsp_url = f"rtsp://mediamty:8554/cam_{ch}_sub"
+    rtsp_url = f"rtsp://mediamtx:8554/cam_{ch}_sub"
     cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
     active_clip = None
     while True:
