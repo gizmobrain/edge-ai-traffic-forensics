@@ -1,0 +1,3 @@
+services:
+  ai-detector:
+    devices: ["/dev/dri:/dev/dri"]

@@ -11,7 +11,7 @@ services:
       - "9996:9996"
       - "9997:9997"
     volumes:
-      - ./mediamtx.yml:/mediamtx.yml:ro
+      - ./mediamtx.private.yml:/mediamtx.yml:ro
       - ./recordings:/recordings
 
   ai-detector:
@@ -21,17 +21,36 @@ services:
     depends_on:
       - mediamtx
     environment:
-      - SITE_ID=CTC_OFFICE_01
-      - NOC_STREAM_URL=rtsp://192.168.3.203:8554/live
-      - NOC_WEBHOOK=http://i3cnoc.addsoft.local/noc-api
-    devices:
-      - /dev/dri:/dev/dri
+      - SITE_ID=${SITE_ID:-CTC_OFFICE_01}
+      - NOC_STREAM_URL=${NOC_STREAM_URL:-rtsp://192.168.3.203:8554/live}
+      - NOC_WEBHOOK=${NOC_WEBHOOK:-http://noc.addsoft.local}
+      - EDGE_KEY
+      - VEHICLE_CONF
+      - COLLISION_IOU
+      - LIVE_ANALYSIS_FPS
+      - COLLISION_FRAMES
+      - CAMERA_ROIS
+      - COOLDOWN_SECONDS
+      - CROWD_SPAN
+      - CROWD_CONF
+      - CROWD_FRAMES
+      - VIDEO_ENABLED
+      - SNAPSHOT_DAYS
+      - PRE_SECONDS
+      - POST_SECONDS
+      - INFER_DEVICE
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=4)"]
+      interval: 30s
+      start_period: 180s
+      timeout: 6s
     volumes:
       - ./recordings:/recordings
-      - ./mediamtx.yml:/app/mediamtx.yml:ro
+
 
   demo-wall:
     image: nginx:alpine
+    depends_on: [ai-detector, mediamtx]
     container_name: demo-wall
     restart: unless-stopped
     ports:

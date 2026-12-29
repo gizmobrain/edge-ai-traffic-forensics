@@ -19,7 +19,7 @@ http://zabbix.addsoft.local {
 http://noc.addsoft.local {
     reverse_proxy 127.0.0.1:8095
 }
-http://i3cnoc.addsoft.local {
+http://i3cnoc.addsoft.local, http://u3cnoc.addsoft.local {
     handle / {
         root * /srv/noc-ui
         file_server
