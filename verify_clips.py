@@ -44,7 +44,7 @@ def check(edge, path, start, end, *, cycling=False):
 if __name__ == "__main__":
     prepare_runtime()
     os.chdir(ROOT)
-    sys.path.insert(0, str(ROOT / "ai-detector"))
+    sys.path.insert(0, str(ROOT / "edgeai"))
     with tempfile.TemporaryDirectory() as folder:
         os.environ.update(U3C_PREVIEW="1", EVIDENCE_DIR=folder, NOC_WEBHOOK="",
                           NOC_STREAM_URL="", YOLO_AUTOINSTALL="false", INFER_DEVICE="cpu",

@@ -12,7 +12,7 @@ from preview_runtime import PORT, ROOT, prepare_runtime
 
 if __name__ == "__main__":
     prepare_runtime()
-sys.path.insert(0, str(ROOT / "ai-detector"))
+sys.path.insert(0, str(ROOT / "edgeai"))
 
 import imageio_ffmpeg
 import uvicorn

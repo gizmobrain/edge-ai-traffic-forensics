@@ -124,9 +124,9 @@ Check the saved files before stopping the server. Press **Ctrl+C** in the launch
 |---|---|
 | [run.py](run.py), [preview.py](preview.py), [preview_runtime.py](preview_runtime.py) | Startup, preview routes and local interpreter selection |
 | [demo-wall.html](demo-wall.html) | Edge controls, playback and overlays |
-| [ai-detector/detector.py](ai-detector/detector.py) | Video readers, inference, injection and Edge API |
-| [ai-detector/rules.py](ai-detector/rules.py) | Motion, bicycle and crowd tracking |
-| [ai-detector/delivery.py](ai-detector/delivery.py) | Queued alerts, retries and video capture |
+| [edgeai/detector.py](edgeai/detector.py) | Video readers, inference, injection and Edge API |
+| [edgeai/rules.py](edgeai/rules.py) | Motion, bicycle and crowd tracking |
+| [edgeai/delivery.py](edgeai/delivery.py) | Queued alerts, retries and video capture |
 | [noc/main.py](noc/main.py), [noc/index.html](noc/index.html) | Receiver API, storage and operator dashboard |
 | [docker-compose.yml](docker-compose.yml), [nginx.conf](nginx.conf), [mediamtx.yml](mediamtx.yml) | Edge services, proxy and public camera template |
 | [noc/compose.yml](noc/compose.yml), [noc/Caddyfile](noc/Caddyfile) | Receiver container and proxy example |

@@ -2,7 +2,7 @@
 
 ## Infrastructure & Nodes
 - **Internal Active Directory DNS (`ctc-srv01`):** `192.168.3.253` (authoritative DNS for `addsoft.local` Forward Lookup Zone). Sophos XGS2100 (`192.168.3.1`) LAN DHCP should provide `192.168.3.253` without secondary public DNS (`8.8.8.8`) so all LAN workstations resolve `.addsoft.local` automatically with zero manual client edits.
-- **Edge Inference Node (`ctc-aicam`):** `192.168.3.236` (Ubuntu Server, Docker Compose at `/opt/traffic-ai`, accessible at `http://edgeai01.addsoft.local`). Runs MediaMTX, `ai-detector` (`/control/`), and Nginx edge wall (`demo-wall.html`).
+- **Edge Inference Node (`ctc-aicam`):** `192.168.3.236` (Ubuntu Server, Docker Compose at `/opt/traffic-ai`, accessible at `http://edgeai01.addsoft.local`). Runs MediaMTX, `edgeai` (`/control/`), and Nginx edge wall (`demo-wall.html`).
 - **Central NOC Node (`ctc-srv10`):** `192.168.3.203` (Ubuntu Server, `noc-receiver` at `/opt/noc-receiver`, `caddy-proxy` reverse proxy at `/opt/reverse-proxy/Caddyfile`, UI at `/opt/reverse-proxy/index.html`, accessible at `http://i3cnoc.addsoft.local`).
 - **Deployment Workflow:** Local edits in `D:\edge-ai-traffic-forensics` -> `git push origin main` -> Semaphore (`http://ansible.addsoft.local`, template **`09 - Deploy Edge AI Stack`**) deploys to `/opt/traffic-ai` on `ctc-aicam`.
 

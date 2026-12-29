@@ -1,3 +1,3 @@
 services:
-  ai-detector:
+  edgeai:
     devices: ["/dev/dri:/dev/dri"]

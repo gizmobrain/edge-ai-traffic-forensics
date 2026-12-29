@@ -14,9 +14,9 @@ services:
       - ./mediamtx.private.yml:/mediamtx.yml:ro
       - ./recordings:/recordings
 
-  ai-detector:
-    build: ./ai-detector
-    container_name: ai-detector
+  edgeai:
+    build: ./edgeai
+    container_name: edgeai
     restart: unless-stopped
     depends_on:
       - mediamtx
@@ -50,7 +50,7 @@ services:
 
   demo-wall:
     image: nginx:alpine
-    depends_on: [ai-detector, mediamtx]
+    depends_on: [edgeai, mediamtx]
     container_name: demo-wall
     restart: unless-stopped
     ports:

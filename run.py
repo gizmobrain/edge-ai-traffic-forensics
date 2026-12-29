@@ -17,7 +17,7 @@ def running(port):
         if not isinstance(state, dict) or not all(k in state for k in ("device", "modes", "clips")):
             return False
         started = state.get("detector_started", 0)
-        if any((ROOT / "ai-detector" / name).stat().st_mtime > started
+        if any((ROOT / "edgeai" / name).stat().st_mtime > started
                for name in ("rules.py", "detector.py")):
             print("Detector update pending. Save temporary NOC evidence, press Ctrl+C in the "
                   "original server terminal, then run python run.py again.")

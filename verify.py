@@ -8,7 +8,7 @@ from unittest.mock import Mock
 from preview_runtime import ROOT, prepare_runtime
 
 prepare_runtime()
-sys.path.insert(0, str(ROOT / "ai-detector"))
+sys.path.insert(0, str(ROOT / "edgeai"))
 from fastapi.testclient import TestClient
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -110,7 +110,7 @@ from unittest.mock import patch
 import json
 import requests
 
-for module in Path("ai-detector").glob("*.py"):
+for module in Path("edgeai").glob("*.py"):
     compile(module.read_text(encoding="utf8"), str(module), "exec")
 
 
