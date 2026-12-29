@@ -1,279 +1,2058 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
+
 <head>
-  <meta charset="UTF-8">
-  <title>Addsoft I3C — Unified Command &amp; Control Center (NOC)</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Incident relay wall · U3C Unified Command &amp; Control Centre</title>
+  <link rel="icon" href="images/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&amp;display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
   <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #060911; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-    header { background: #0b1120; border-bottom: 1px solid #1e293b; padding: 10px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; z-index: 20; }
-    .brand { display: flex; align-items: center; gap: 12px; }
-    .addsoft-logo { display: flex; align-items: center; gap: 8px; background: #0f172a; border: 1px solid #1e3a5f; padding: 5px 10px; border-radius: 8px; }
-    .brand-title h1 { margin: 0; font-size: 15px; font-weight: 700; color: #38bdf8; letter-spacing: 0.3px; }
-    .brand-title span { font-size: 11px; color: #94a3b8; display: block; }
-    .suite-links { display: flex; gap: 6px; align-items: center; border-right: 1px solid #1e293b; padding-right: 10px; margin-right: 4px; }
-    .suite-link { font-size: 11px; color: #94a3b8; text-decoration: none; padding: 4px 7px; border-radius: 4px; background: #0f172a; border: 1px solid #1e293b; }
-    .suite-link:hover { color: #38bdf8; border-color: #38bdf8; }
-    .zone-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .zone-pill { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.15s; }
-    .zone-pill.active { background: #0284c7; color: #fff; border-color: #38bdf8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.35); }
-    .btn { background: #0f172a; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .btn:hover { background: #38bdf8; color: #0f172a; }
-    .btn-warn { border-color: #f59e0b; color: #fcd34d; }
-    .btn-warn:hover { background: #f59e0b; color: #0f172a; }
-    .btn-danger { background: #dc2626; border-color: #f87171; color: #fff; }
-    .btn-danger:hover { background: #b91c1c; }
-    .btn-success { background: #16a34a; border-color: #4ade80; color: #fff; }
-    .btn-success:hover { background: #15803d; }
-    .workspace { flex: 1; display: grid; grid-template-columns: 1fr 370px; overflow: hidden; }
-    .wall-stage { position: relative; background: #04070d; overflow: hidden; }
-    .zone-layer { position: absolute; inset: 0; padding: 12px; display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); gap: 12px; opacity: 0; pointer-events: none; transition: opacity 0.35s ease; z-index: 1; }
-    .zone-layer.visible { opacity: 1; pointer-events: auto; z-index: 5; }
-    .feed-tile { background: #000; border: 1px solid #1e293b; border-radius: 8px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
-    .tile-bar { position: absolute; top: 0; left: 0; right: 0; padding: 6px 10px; background: linear-gradient(to bottom, rgba(0,0,0,0.88), transparent); display: flex; justify-content: space-between; align-items: center; z-index: 5; }
-    .tile-name { font-size: 12px; font-weight: 600; color: #f8fafc; }
-    .tile-tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(15,23,42,0.85); color: #38bdf8; border: 1px solid #334155; }
-    .feed-tile iframe { width: 100%; height: 100%; border: none; flex: 1; }
-    .triage-sidebar { background: #0b1120; border-left: 1px solid #1e293b; display: flex; flex-direction: column; overflow: hidden; }
-    .sidebar-head { padding: 12px 14px; border-bottom: 1px solid #1e293b; display: flex; justify-content: space-between; align-items: center; }
-    .sidebar-head h2 { margin: 0; font-size: 14px; color: #f8fafc; }
-    .count-badge { background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
-    .incident-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
-    .inc-card { background: #0f172a; border: 1px solid #334155; border-left: 4px solid #64748b; border-radius: 8px; padding: 10px 12px; cursor: pointer; }
-    .inc-card:hover { border-color: #38bdf8; }
-    .inc-card.status-NEW { border-left-color: #ef4444; background: rgba(127, 29, 29, 0.22); }
-    .inc-card.status-ACKNOWLEDGED { border-left-color: #f59e0b; }
-    .inc-card.status-ESCALATED { border-left-color: #a855f7; }
-    .inc-card.status-RESOLVED { border-left-color: #22c55e; opacity: 0.72; }
-    .inc-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-    .inc-id { font-size: 12px; font-weight: 700; color: #38bdf8; }
-    .status-pill { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; }
-    .pill-NEW { background: #dc2626; color: #fff; }
-    .pill-ACKNOWLEDGED { background: #d97706; color: #fff; }
-    .pill-ESCALATED { background: #9333ea; color: #fff; }
-    .pill-RESOLVED { background: #16a34a; color: #fff; }
-    .inc-meta { font-size: 11px; color: #cbd5e1; line-height: 1.4; }
-    .inc-time { font-size: 10px; color: #94a3b8; margin-top: 4px; }
-    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.88); z-index: 100; padding: 20px; align-items: center; justify-content: center; }
-    .modal-backdrop.active { display: flex; }
-    .triage-modal { width: 100%; max-width: 1120px; background: #0f172a; border: 2px solid #ef4444; border-radius: 12px; overflow: hidden; box-shadow: 0 25px 60px rgba(0,0,0,0.85); display: flex; flex-direction: column; max-height: 92vh; }
-    .modal-banner { background: linear-gradient(90deg, #991b1b, #dc2626); padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; }
-    .modal-banner h3 { margin: 0; font-size: 16px; color: #fff; }
-    .modal-body { padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; overflow-y: auto; }
-    .stage-box { background: #090d16; border: 1px solid #1e293b; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-    .stage-label { font-size: 11px; font-weight: 700; color: #38bdf8; text-transform: uppercase; }
-    .media-frame { width: 100%; height: 260px; background: #000; border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid #334155; }
-    .media-frame img, .media-frame iframe { width: 100%; height: 100%; object-fit: contain; border: none; }
-    .stage-3 { grid-column: 1 / -1; background: #0b1120; border: 1px solid #334155; border-radius: 8px; padding: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
-    .triage-inputs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1; }
-    .triage-inputs select, .triage-inputs input { background: #1e293b; color: #fff; border: 1px solid #475569; border-radius: 6px; padding: 7px 10px; font-size: 12px; }
-    .triage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .audit-trail { grid-column: 1 / -1; font-size: 11px; color: #94a3b8; background: #060911; padding: 8px 12px; border-radius: 6px; border: 1px solid #1e293b; }
+    :root {
+      --ir-ink: #3a1f14;
+      --ir-muted: #7a5a4a;
+      --ir-soft: #6b4a3a;
+      --ir-line: #f0d9c6;
+      --ir-cream: #fffaf5;
+      --ir-peach: #fff3e8;
+      --ir-amber: #ffb020;
+      --ir-orange: #ff7a00;
+      --ir-red: #e5281a;
+      --ir-crimson: #c10010;
+      --ir-maroon: #6b2c1b;
+      --ir-green: #1f8a5b;
+      --ir-wall: #1c0f0a;
+      --ir-sand: #ffe2c8;
+      --ir-dim: #c9ab98;
+      --ir-grad: linear-gradient(100deg, #ffb020, #ff7a00 25%, #e5281a 55%, #c10010 75%, #6b2c1b);
+      --ir-red-grad: linear-gradient(100deg, #e5281a, #c10010 55%, #6b2c1b);
+      --ir-font: 'Noto Sans', system-ui, sans-serif;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+    }
+
+    body.wall {
+      background: #1c0f0a;
+      font-family: 'Noto Sans', system-ui, sans-serif;
+      color: #fff;
+    }
+
+    body.wall button,
+    body.wall input,
+    body.wall select {
+      font-family: inherit;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    @keyframes ir-blink {
+      50% {
+        opacity: .3;
+      }
+    }
+
+    @keyframes ir-pulse {
+      50% {
+        box-shadow: 0 0 0 5px rgba(229, 40, 26, .35);
+      }
+    }
+
+    .ir-page {
+      min-height: 100vh;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ir-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px 18px;
+      padding: 8px 10px 8px 8px;
+      border-radius: 999px;
+      border: 1.5px solid transparent;
+      background: linear-gradient(#2a1a12, #1c0f0a) padding-box, var(--ir-grad) border-box;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 226, 200, .14);
+    }
+
+    .ir-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .ir-seal {
+      position: relative;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      flex: none;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(140deg, #ffb020, #ff7a00 30%, #e5281a 65%, #6b2c1b);
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .3), 0 4px 12px rgba(229, 40, 26, .45);
+    }
+
+    .ir-seal::after {
+      content: "";
+      position: absolute;
+      inset: -5px;
+      border-radius: 50%;
+      border: 1px dashed rgba(255, 176, 32, .6);
+    }
+
+    .ir-brand-text {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      line-height: 1.15;
+      min-width: 0;
+    }
+
+    .ir-over {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+      color: var(--ir-amber);
+    }
+
+    .ir-title {
+      margin: 0;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: .02em;
+    }
+
+    .ir-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .ir-clock {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 13px;
+      border-radius: 999px;
+      background: rgba(255, 250, 245, .08);
+      border: 1px solid rgba(255, 226, 200, .22);
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ir-shuffle {
+      height: 44px;
+      padding: 0 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      border: 1px solid rgba(255, 226, 200, .35);
+      background: rgba(255, 250, 245, .06);
+      color: var(--ir-dim);
+    }
+
+    .ir-shuffle[aria-pressed="true"] {
+      border-color: var(--ir-amber);
+      background: rgba(255, 176, 32, .16);
+      color: var(--ir-sand);
+    }
+
+    .ir-shuffle-on {
+      display: none;
+    }
+
+    .ir-shuffle[aria-pressed="true"] .ir-shuffle-on {
+      display: inline;
+    }
+
+    .ir-shuffle[aria-pressed="true"] .ir-shuffle-off {
+      display: none;
+    }
+
+    .ir-btn-grad {
+      height: 44px;
+      padding: 0 18px;
+      border: 0;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff;
+      background: var(--ir-grad);
+      box-shadow: 0 8px 20px rgba(229, 40, 26, .4);
+      transition: transform .15s;
+    }
+
+    .ir-btn-grad:hover {
+      transform: translateY(-1px);
+    }
+
+    .ir-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .ir-tools {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .ir-tools-label {
+      margin-right: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      color: var(--ir-dim);
+    }
+
+    .ir-tool {
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      text-decoration: none;
+      background: rgba(255, 250, 245, .06);
+      border: 1px solid rgba(255, 226, 200, .22);
+      color: var(--ir-sand);
+    }
+
+    .ir-tool:hover {
+      background: rgba(255, 176, 32, .16);
+      border-color: var(--ir-amber);
+    }
+
+    .ir-zones {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 14px;
+      background: rgba(255, 250, 245, .06);
+      border: 1px solid rgba(255, 226, 200, .18);
+    }
+
+    .ir-zones button {
+      height: 36px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 700;
+      background: transparent;
+      color: var(--ir-sand);
+    }
+
+    .ir-zones button[aria-selected="true"] {
+      background: var(--ir-cream);
+      color: var(--ir-crimson);
+    }
+
+    .ir-main {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .ir-slots {
+      flex: 999 1 640px;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .ir-slot {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #000;
+      box-shadow: 0 8px 18px rgba(0, 0, 0, .35);
+      outline-offset: -3px;
+      cursor: pointer;
+    }
+
+    .ir-slot.has-incident,
+    .ir-slot.is-pinned {
+      outline: 3px solid var(--ir-red);
+      box-shadow: 0 0 0 4px rgba(229, 40, 26, .25), 0 10px 24px rgba(0, 0, 0, .5);
+    }
+
+    .ir-slot iframe,
+    .ir-slot video,
+    .ir-slot img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: contain;
+      background: #000;
+      display: block;
+      z-index: 1;
+    }
+
+    .ir-slot::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(29, 18, 12, .82) 0%, transparent 32%, transparent 62%, rgba(29, 18, 12, .92) 100%);
+    }
+
+    .ir-slot-name {
+      position: absolute;
+      z-index: 4;
+      left: 12px;
+      top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      line-height: 1.15;
+    }
+
+    .ir-slot-name strong {
+      font-size: 16px;
+    }
+
+    .ir-slot-name span {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ir-sand);
+    }
+
+    .ir-relay-tag {
+      position: absolute;
+      z-index: 4;
+      right: 10px;
+      top: 10px;
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--ir-amber);
+      background: rgba(29, 18, 12, .78);
+      color: var(--ir-amber);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .1em;
+    }
+
+    .ir-pin-pill {
+      position: absolute;
+      z-index: 4;
+      right: 10px;
+      top: 40px;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--ir-red);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      animation: ir-pulse 1.2s infinite;
+    }
+
+    .ir-slot-foot {
+      position: absolute;
+      z-index: 4;
+      left: 12px;
+      right: 10px;
+      bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .ir-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .ir-live::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ir-red);
+      animation: ir-blink 1s infinite;
+    }
+
+    .ir-slot-hint {
+      font-size: 11px;
+      color: var(--ir-dim);
+      font-weight: 600;
+    }
+
+    .ir-slot-alert {
+      height: 34px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: var(--ir-red);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      animation: ir-pulse 1.2s infinite;
+    }
+
+    .ir-slot.has-incident .ir-slot-alert {
+      display: inline-flex;
+    }
+
+    .ir-queue {
+      flex: 1 1 340px;
+      max-width: 400px;
+      min-width: 0;
+      padding: 14px;
+      border-radius: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: calc(100vh - 148px);
+      overflow-y: auto;
+      border: 1.5px solid transparent;
+      background: linear-gradient(#2a1a12, #1f120c) padding-box, linear-gradient(180deg, rgba(255, 176, 32, .7), rgba(107, 44, 27, .4)) border-box;
+    }
+
+    .ir-queue-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 2px 6px;
+    }
+
+    .ir-queue-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .ir-queue-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--ir-grad);
+      color: #fff;
+    }
+
+    .ir-queue-title h2 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    .ir-queue-title span {
+      font-size: 12px;
+      color: var(--ir-dim);
+    }
+
+    .ir-new-count {
+      background: var(--ir-red);
+      color: #fff;
+      border-radius: 999px;
+      padding: 2px 11px;
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .ir-inc {
+      width: 100%;
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: 16px;
+      cursor: pointer;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border: 1px solid rgba(255, 226, 200, .16);
+      background: rgba(255, 250, 245, .05);
+      transition: border-color .15s, background .15s;
+    }
+
+    .ir-inc:hover {
+      background: rgba(255, 250, 245, .09);
+    }
+
+    .ir-inc[data-status="new"] {
+      border-color: rgba(229, 40, 26, .65);
+      background: rgba(229, 40, 26, .16);
+    }
+
+    .ir-inc.is-open {
+      border-color: var(--ir-amber);
+    }
+
+    .ir-inc-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .ir-inc-id {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--ir-amber);
+      letter-spacing: .02em;
+    }
+
+    .ir-inc-site {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .ir-inc-zone {
+      font-size: 12.5px;
+      color: #e9cdb9;
+    }
+
+    .ir-inc-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--ir-dim);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ir-inc-dispatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--ir-sand);
+    }
+
+    .ir-status {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      border-radius: 999px;
+      padding: 2px 9px;
+      white-space: nowrap;
+    }
+
+    .ir-status[data-status="new"] {
+      background: var(--ir-red);
+      color: #fff;
+    }
+
+    .ir-status[data-status="ack"] {
+      background: var(--ir-orange);
+      color: var(--ir-ink);
+    }
+
+    .ir-status[data-status="dispatched"] {
+      background: var(--ir-amber);
+      color: var(--ir-ink);
+    }
+
+    .ir-status[data-status="resolved"] {
+      background: var(--ir-green);
+      color: #fff;
+    }
+
+    /* Collision Alert Modal */
+    .ca-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 28px 20px;
+      overflow: auto;
+      background: rgba(20, 10, 6, .76);
+      backdrop-filter: blur(4px);
+    }
+
+    .ca-modal {
+      width: 100%;
+      max-width: 1080px;
+      background: #fff;
+      color: var(--ir-ink);
+      border-radius: 28px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 40px 90px rgba(0, 0, 0, .6), 0 0 0 1px rgba(229, 40, 26, .5);
+    }
+
+    .ca-head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 16px 18px 16px 20px;
+      background: var(--ir-red-grad);
+      color: #fff;
+    }
+
+    .ca-head-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, .2);
+      animation: ir-pulse 1.2s infinite;
+    }
+
+    .ca-head-text {
+      flex: 1 1 320px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .ca-head-over {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+      color: var(--ir-sand);
+    }
+
+    .ca-head h2 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.2;
+      letter-spacing: .02em;
+    }
+
+    .ca-head-sub {
+      font-size: 13px;
+      color: var(--ir-sand);
+    }
+
+    .ca-head .ir-status {
+      padding: 4px 12px;
+      font-size: 11px;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, .5);
+    }
+
+    .ca-min {
+      height: 44px;
+      padding: 0 12px 0 14px;
+      border-radius: 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid rgba(255, 255, 255, .5);
+      background: rgba(255, 255, 255, .16);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .ca-min:hover {
+      background: rgba(255, 255, 255, .28);
+    }
+
+    .ca-min kbd {
+      font: 700 11px var(--ir-font);
+      background: rgba(255, 255, 255, .22);
+      border-radius: 6px;
+      padding: 2px 6px;
+    }
+
+    .ca-body {
+      padding: 18px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .ca-stages {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .ca-stage {
+      flex: 1 1 400px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 14px;
+      border-radius: 20px;
+      background: var(--ir-cream);
+      border: 1px solid var(--ir-line);
+    }
+
+    .ca-stage-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .ca-stage-tag {
+      flex: none;
+      padding: 2px 9px;
+      border-radius: 8px;
+      background: var(--ir-grad);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .08em;
+    }
+
+    .ca-stage h3 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .ca-media {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #1d120c;
+    }
+
+    .ca-media img,
+    .ca-media iframe,
+    .ca-media video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: contain;
+      background: #000;
+      display: block;
+    }
+
+    .ca-media-dim>img {
+      opacity: .28;
+      filter: grayscale(.6);
+      object-fit: cover;
+    }
+
+    .ca-nosnap {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 20px;
+      text-align: center;
+      color: #fff;
+      z-index: 2;
+    }
+
+    .ca-nosnap-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 176, 32, .16);
+      border: 1px dashed var(--ir-amber);
+      color: var(--ir-amber);
+    }
+
+    .ca-nosnap strong {
+      font-size: 15px;
+    }
+
+    .ca-nosnap span {
+      font-size: 13px;
+      color: #e9cdb9;
+    }
+
+    .ca-drill {
+      position: absolute;
+      left: 10px;
+      top: 10px;
+      z-index: 2;
+      background: var(--ir-amber);
+      color: var(--ir-ink);
+      border-radius: 999px;
+      padding: 1px 9px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .08em;
+    }
+
+    .ca-telemetry {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr 1fr;
+      gap: 8px;
+    }
+
+    .ca-kv {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 9px 11px;
+      border-radius: 12px;
+      background: #fff;
+      border: 1px solid var(--ir-line);
+    }
+
+    .ca-key {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      color: var(--ir-muted);
+      text-transform: uppercase;
+    }
+
+    .ca-val {
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ca-media-live::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(29, 18, 12, .55) 0%, transparent 25%, transparent 65%, rgba(29, 18, 12, .85) 100%);
+    }
+
+    .ca-livetag {
+      position: absolute;
+      z-index: 2;
+      left: 10px;
+      top: 10px;
+      background: var(--ir-crimson);
+      color: #fff;
+      border-radius: 999px;
+      padding: 1px 9px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      animation: ir-blink 1.2s infinite;
+    }
+
+    .ca-player {
+      position: absolute;
+      z-index: 2;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #fff;
+    }
+
+    .ca-player button {
+      width: 36px;
+      height: 36px;
+      flex: none;
+      border: 0;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 250, 245, .18);
+      color: #fff;
+    }
+
+    .ca-player button:hover {
+      background: rgba(255, 250, 245, .3);
+    }
+
+    .ca-time {
+      flex: none;
+      font-size: 12.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ca-track {
+      flex: 1;
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, .25);
+      overflow: hidden;
+    }
+
+    .ca-track span {
+      display: block;
+      height: 100%;
+      width: 100%;
+      background: var(--ir-grad);
+    }
+
+    .ca-forensic-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: #fff;
+      border: 1px solid var(--ir-line);
+      font-size: 12.5px;
+    }
+
+    .ca-forensic-bar strong {
+      color: var(--ir-crimson);
+    }
+
+    .ca-forensic-btns {
+      display: flex;
+      gap: 6px;
+    }
+
+    .ca-forensic-btn {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid #ff9a3c;
+      background: var(--ir-peach);
+      color: var(--ir-ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .ca-forensic-btn.is-active {
+      background: var(--ir-grad);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    .ca-endpoint {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ca-endpoint-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 6px 0 12px;
+      border-radius: 12px;
+      border: 1px solid var(--ir-line);
+      background: #fff;
+    }
+
+    .ca-endpoint-box code {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font: 600 12.5px ui-monospace, Menlo, Consolas, monospace;
+      color: var(--ir-maroon);
+    }
+
+    .ca-copy {
+      flex: none;
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1.5px solid #ff9a3c;
+      background: var(--ir-peach);
+      color: var(--ir-ink);
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .ca-actions {
+      display: flex;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 14px;
+      border-radius: 20px;
+      background: var(--ir-peach);
+      border: 1px solid var(--ir-amber);
+    }
+
+    .ca-field {
+      flex: 1 1 220px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ir-soft);
+    }
+
+    .ca-field select,
+    .ca-field input {
+      width: 100%;
+      height: 46px;
+      padding: 0 12px;
+      border-radius: 14px;
+      border: 1px solid var(--ir-line);
+      background: #fff;
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--ir-ink);
+    }
+
+    .ca-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .ca-btn {
+      height: 46px;
+      padding: 0 16px;
+      border-radius: 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .ca-btn-ack {
+      border: 1.5px solid var(--ir-orange);
+      background: #fff;
+      color: var(--ir-maroon);
+    }
+
+    .ca-btn-esc {
+      border: 0;
+      background: var(--ir-crimson);
+      color: #fff;
+      box-shadow: 0 8px 18px rgba(193, 0, 16, .3);
+    }
+
+    .ca-btn-res {
+      border: 0;
+      background: var(--ir-green);
+      color: #fff;
+    }
+
+    .ca-audit {
+      padding: 12px 14px;
+      border-radius: 20px;
+      border: 1px solid var(--ir-line);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ca-audit-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .ca-audit-head h3 {
+      margin: 0;
+      font-size: 14px;
+    }
+
+    .ca-audit-head span {
+      font-size: 12px;
+      color: var(--ir-muted);
+    }
+
+    .ca-audit ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .ca-audit li {
+      display: grid;
+      grid-template-columns: 12px 150px minmax(0, 1fr);
+      gap: 10px;
+      align-items: baseline;
+      padding: 6px 0;
+      border-top: 1px solid #f6e3d3;
+      font-size: 13px;
+    }
+
+    .ca-audit li::before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      align-self: center;
+      background: var(--ir-red);
+    }
+
+    .ca-audit li[data-kind="ack"]::before {
+      background: var(--ir-orange);
+    }
+
+    .ca-audit li[data-kind="dispatched"]::before {
+      background: var(--ir-crimson);
+    }
+
+    .ca-audit li[data-kind="resolved"]::before {
+      background: var(--ir-green);
+    }
+
+    .ca-audit time {
+      color: var(--ir-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ca-audit li span {
+      font-weight: 600;
+    }
+
+    /* Location 7-Camera Drill-Down Modal */
+    .ir-drill-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 24px 18px;
+      overflow: auto;
+      background: rgba(20, 10, 6, .82);
+      backdrop-filter: blur(5px);
+    }
+
+    .ir-drill-modal {
+      width: 100%;
+      max-width: 1260px;
+      border-radius: 26px;
+      overflow: hidden;
+      color: #fff;
+      background: linear-gradient(#2a1a12, #1c0f0a);
+      border: 2px solid rgba(255, 176, 32, .45);
+      box-shadow: 0 34px 80px rgba(0, 0, 0, .7);
+    }
+
+    .ir-drill-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 16px 20px;
+      background: var(--ir-grad);
+      color: #fff;
+    }
+
+    .ir-drill-head h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .ir-drill-sub {
+      font-size: 12.5px;
+      color: var(--ir-peach);
+      font-weight: 600;
+    }
+
+    .ir-drill-grid {
+      padding: 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px;
+    }
+
+    .ir-drill-card {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #000;
+      border: 1px solid rgba(255, 226, 200, .2);
+    }
+
+    .ir-drill-card.is-pinned {
+      grid-column: 1 / -1;
+      max-height: 390px;
+      aspect-ratio: 16 / 7;
+      border: 3px solid var(--ir-red);
+    }
+
+    .ir-drill-card iframe,
+    .ir-drill-card video,
+    .ir-drill-card img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      object-fit: contain;
+      background: #000;
+    }
+
+    .ir-drill-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(29, 18, 12, .7) 0%, transparent 32%, transparent 66%, rgba(29, 18, 12, .85) 100%);
+    }
+
+    .ir-drill-card-bar {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: 10px;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .ir-drill-card-title {
+      background: rgba(29, 18, 12, .85);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid rgba(255, 226, 200, .25);
+    }
+
+    .ir-drill-card-foot {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    @media (max-width: 1149px) {
+      .ir-bar {
+        border-radius: 26px;
+      }
+
+      .ir-queue {
+        max-width: none;
+        max-height: none;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .ir-over {
+        display: none;
+      }
+
+      .ir-title {
+        font-size: 18px;
+      }
+
+      .ir-slots {
+        grid-template-columns: 1fr;
+      }
+
+      .ca-telemetry {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .ca-telemetry .ca-kv:first-child {
+        grid-column: 1 / -1;
+      }
+
+      .ca-audit li {
+        grid-template-columns: 12px minmax(0, 1fr);
+      }
+
+      .ca-audit li span {
+        grid-column: 2;
+      }
+    }
   </style>
 </head>
-<body>
-  <header>
-    <div class="brand">
-      <div class="addsoft-logo" id="addsoftlogo" title="Addsoft Technologies Limited">
-        <svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="32" height="32" rx="7" fill="#0284C7"/>
-          <path d="M16 6L25 25H20.8L18.9 20.8H13.1L11.2 25H7L16 6ZM16 12.6L14.4 17.2H17.6L16 12.6Z" fill="#FFFFFF"/>
-          <circle cx="24.5" cy="8.5" r="2.5" fill="#38BDF8"/>
-        </svg>
-        <div style="line-height:1.1;">
-          <div style="font-size:13px; font-weight:800; color:#ffffff; letter-spacing:0.6px;">ADDSOFT</div>
-          <div style="font-size:9px; font-weight:600; color:#38bdf8; letter-spacing:1px;">TECHNOLOGIES</div>
+
+<body class="wall">
+
+  <!-- ===================== INCIDENT RELAY WALL ===================== -->
+  <div class="ir-page">
+
+    <header class="ir-bar">
+      <div class="ir-brand">
+        <span class="ir-seal">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2.5 4.5 5.5v6c0 4.6 3.1 8.3 7.5 10 4.4-1.7 7.5-5.4 7.5-10v-6zM9 12l2 2 4-4" />
+          </svg>
+        </span>
+        <div class="ir-brand-text">
+          <span class="ir-over">Federated edge AI telemetry · node ctc-srv10 (192.168.3.203)</span>
+          <h1 class="ir-title">U3C Unified Command &amp; Control Centre</h1>
         </div>
       </div>
-      <div class="brand-title">
-        <h1>I3C UNIFIED COMMAND &amp; CONTROL CENTER</h1>
-        <span id="nocClock">Federated Edge AI Telemetry • Node: ctc-srv10 (192.168.3.203)</span>
+      <div class="ir-actions">
+        <span class="ir-clock">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2" />
+          </svg>
+          <span id="irClock">--:--:--</span> IST
+        </span>
+        <button class="ir-shuffle" type="button" id="irShuffle" aria-pressed="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+          </svg>
+          <span class="ir-shuffle-on">Auto-shuffle on · 20 s</span>
+          <span class="ir-shuffle-off">Auto-shuffle off</span>
+        </button>
+        <button class="ir-btn-grad" type="button" id="irTestAlert" aria-haspopup="dialog" aria-controls="caOverlay">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor" />
+          </svg>
+          Test NOC alert
+        </button>
       </div>
-    </div>
+    </header>
 
-    <div class="zone-bar">
-      <div class="suite-links">
-        <a class="suite-link" href="http://192.168.3.236:8090/" target="_blank">Edge Wall</a>
-        <a class="suite-link" href="http://ansible.addsoft.local" target="_blank">Ansible</a>
-        <a class="suite-link" href="http://librenms.addsoft.local" target="_blank">LibreNMS</a>
-        <a class="suite-link" href="http://zabbix.addsoft.local" target="_blank">Zabbix</a>
-        <a class="suite-link" href="http://grafana.addsoft.local" target="_blank">Grafana</a>
+    <nav class="ir-nav" aria-label="Walls and tools">
+      <div class="ir-tools">
+        <span class="ir-tools-label">Tools</span>
+        <a class="ir-tool" id="irEdgeLink" href="http://192.168.3.236:8090/" target="_blank">Edge wall</a>
+        <a class="ir-tool" href="http://ansible.addsoft.local" target="_blank">Ansible</a>
+        <a class="ir-tool" href="http://librenms.addsoft.local" target="_blank">LibreNMS</a>
+        <a class="ir-tool" href="http://zabbix.addsoft.local" target="_blank">Zabbix</a>
+        <a class="ir-tool" href="http://grafana.addsoft.local" target="_blank">Grafana</a>
       </div>
-      <button class="zone-pill active" onclick="selectZone(0)">Zone 1: Cuttack Core</button>
-      <button class="zone-pill" onclick="selectZone(1)">Zone 2: Bhubaneswar</button>
-      <button class="zone-pill" onclick="selectZone(2)">Zone 3: Active Incident Relays</button>
-      <button class="btn" id="shuffleToggleBtn" onclick="toggleAutoShuffle()">⏯ Auto-Shuffle: ON (20s)</button>
-      <button class="btn btn-warn" onclick="triggerDemoDrill()">⚡ Test NOC Alert</button>
-    </div>
-  </header>
+      <div class="ir-zones" role="tablist" aria-label="Zones" id="irZoneTabs">
+        <button type="button" role="tab" aria-selected="true" data-zone="0">Location Wall (4 Groups · 28 Cams)</button>
+        <button type="button" role="tab" aria-selected="false" data-zone="1">Zone 1: Cuttack core</button>
+        <button type="button" role="tab" aria-selected="false" data-zone="2">Zone 2: Bhubaneswar</button>
+        <button type="button" role="tab" aria-selected="false" data-zone="3">Zone 3: Active incident relays</button>
+      </div>
+    </nav>
 
-  <div class="workspace">
-    <div class="wall-stage">
-      <div class="zone-layer visible" id="zone-0"></div>
-      <div class="zone-layer" id="zone-1"></div>
-      <div class="zone-layer" id="zone-2"></div>
+    <div class="ir-main">
+      <section class="ir-slots" id="irSlots" aria-label="Incident relay slots"></section>
+
+      <aside class="ir-queue" aria-label="Incident triage queue">
+        <div class="ir-queue-head">
+          <div class="ir-queue-title">
+            <span class="ir-queue-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path
+                  d="M7 18v-6a5 5 0 0 1 10 0v6M5 21h14M12 3v1.5M4.2 6.2l1.1 1.1M19.8 6.2l-1.1 1.1M10 13a2 2 0 0 1 2-2" />
+              </svg>
+            </span>
+            <div>
+              <h2>Incident triage queue</h2><span>Select an incident to open it</span>
+            </div>
+          </div>
+          <span class="ir-new-count"><span id="irNewCount">0</span> new</span>
+        </div>
+        <div id="incidentList" style="display:flex; flex-direction:column; gap:10px;">
+          <div style="font-size:12.5px; color:#c9ab98; text-align:center; padding:24px;">Monitoring federated edge
+            nodes…</div>
+        </div>
+      </aside>
     </div>
-    <aside class="triage-sidebar">
-      <div class="sidebar-head">
-        <h2>🚨 Incident Triage Queue</h2>
-        <span class="count-badge" id="unackCount">0 NEW</span>
-      </div>
-      <div class="incident-list" id="incidentList">
-        <div style="font-size:12px; color:#64748b; text-align:center; padding:24px;">Monitoring federated edge nodes...</div>
-      </div>
-    </aside>
   </div>
 
-  <div class="modal-backdrop" id="triageModal">
-    <div class="triage-modal">
-      <div class="modal-banner">
-        <h3 id="modalHeaderTitle">🚨 CRITICAL COLLISION ALERT</h3>
-        <button class="btn" style="background:rgba(0,0,0,0.4); color:#fff; border-color:#fff;" onclick="closeTriageModal()">Minimize (Esc)</button>
+  <!-- ===================== LOCATION 7-CAM DRILL-DOWN MODAL ===================== -->
+  <div class="ir-drill-overlay" id="irDrillOverlay" hidden>
+    <section class="ir-drill-modal" role="dialog" aria-modal="true" aria-labelledby="irDrillTitle">
+      <div class="ir-drill-head">
+        <div>
+          <h2 id="irDrillTitle">Location Drill-Down (7 Cameras)</h2>
+          <div class="ir-drill-sub" id="irDrillSub">All cameras in location group · critical camera pinned at top (T-10s
+            / T+10s)</div>
+        </div>
+        <button class="ca-min" type="button" id="irDrillClose">Close<kbd>Esc</kbd></button>
       </div>
-      <div class="modal-body">
-        <div class="stage-box">
-          <div class="stage-label">Stage 1 • Edge AI Collision Snapshot &amp; GIS Telemetry</div>
-          <div class="media-frame" id="modalSnapshotBox"></div>
-          <div style="font-size:12px; color:#cbd5e1;" id="modalGisMeta"></div>
+      <div class="ir-drill-grid" id="irDrillGrid"></div>
+    </section>
+  </div>
+
+  <!-- ===================== COLLISION ALERT (MODAL) ===================== -->
+  <div class="ca-overlay" id="caOverlay" hidden>
+    <section class="ca-modal" role="alertdialog" aria-modal="true" aria-labelledby="caTitle">
+
+      <div class="ca-head">
+        <span class="ca-head-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path
+              d="M7 18v-6a5 5 0 0 1 10 0v6M5 21h14M12 3v1.5M4.2 6.2l1.1 1.1M19.8 6.2l-1.1 1.1M10 13a2 2 0 0 1 2-2" />
+          </svg>
+        </span>
+        <div class="ca-head-text">
+          <span class="ca-head-over" id="caOver">Collision alert · Edge AI</span>
+          <h2 id="caTitle">INC-000000</h2>
+          <span class="ca-head-sub" id="caSub">CTC_OFFICE_01 · CAM 64 · Zone 1</span>
         </div>
-        <div class="stage-box">
-          <div class="stage-label">Stage 2 • Live Relayed 4MP WebRTC Verification Feed</div>
-          <div class="media-frame" id="modalLiveStreamBox"></div>
-          <div style="font-size:11px; color:#94a3b8;" id="modalStreamUrl"></div>
+        <span class="ir-status" id="caStatus" data-status="new">NEW</span>
+        <button class="ca-min" type="button" data-act="close-alert" aria-label="Close alert" title="Close (Esc)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="ca-body">
+        <div class="ca-stages">
+
+          <div class="ca-stage">
+            <div class="ca-stage-head"><span class="ca-stage-tag">STAGE 1</span>
+              <h3>Edge AI collision snapshot &amp; GIS telemetry</h3>
+            </div>
+            <div class="ca-media" id="caSnapWrap"></div>
+            <div class="ca-telemetry">
+              <div class="ca-kv"><span class="ca-key">Corridor</span><span class="ca-val" id="caCorridor">—</span></div>
+              <div class="ca-kv"><span class="ca-key">GPS</span><span class="ca-val" id="caCoords">—</span></div>
+              <div class="ca-kv"><span class="ca-key">Detected</span><span class="ca-val" id="caDetected">—</span></div>
+            </div>
+          </div>
+
+          <div class="ca-stage">
+            <div class="ca-stage-head"><span class="ca-stage-tag">STAGE 2</span>
+              <h3>Live relayed 4MP WebRTC verification feed</h3>
+            </div>
+            <div class="ca-media ca-media-live" id="caLiveWrap">
+              <div id="caLiveStream"></div>
+              <span class="ca-livetag" id="caLiveTag">● LIVE · 4MP · WEBRTC</span>
+              <div class="ca-player" id="caPlayer">
+                <button type="button" id="caFull" aria-label="Full screen" style="margin-left:auto;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="ca-forensic-bar">
+              <span>Forensic review window: <strong id="caForensicState">LIVE RELAY</strong></span>
+              <div class="ca-forensic-btns">
+                <button type="button" class="ca-forensic-btn" data-window="tminus">T-10s</button>
+                <button type="button" class="ca-forensic-btn is-active" data-window="live">Live</button>
+                <button type="button" class="ca-forensic-btn" data-window="tplus">T+10s</button>
+              </div>
+            </div>
+            <div class="ca-endpoint">
+              <span class="ca-key">Relayed WebRTC endpoint</span>
+              <div class="ca-endpoint-box">
+                <code id="caEndpoint">http://i3cnoc.addsoft.local:8889/live_CTC_OFFICE_01_cam_64/</code>
+                <button class="ca-copy" type="button" id="caCopy">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 9h11v11H9zM5 15H4V4h11v1" />
+                  </svg>
+                  <span>Copy</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="stage-3">
-          <div class="triage-inputs">
-            <select id="dispatchUnitSelect">
-              <option value="PCR Van + 108 Ambulance">Dispatch: PCR Van + 108 Ambulance</option>
-              <option value="Traffic Interceptor + Crane">Dispatch: Traffic Interceptor + Recovery Crane</option>
-              <option value="Fire Tender + Trauma Unit">Dispatch: Fire Tender + Trauma Unit</option>
+
+        <div class="ca-actions">
+          <label class="ca-field">Dispatch
+            <select id="caDispatch">
+              <option value="PCR Van + 108 Ambulance" selected>PCR Van + 108 Ambulance</option>
+              <option value="Traffic Interceptor + Crane">Traffic Interceptor + Recovery Crane</option>
+              <option value="Fire Tender + Trauma Unit">Fire Tender + Trauma Unit</option>
+              <option value="PCR van only">PCR van only</option>
+              <option value="108 ambulance only">108 ambulance only</option>
             </select>
-            <input type="text" id="triageNotesInput" placeholder="Operator field notes / badge ID..." style="min-width:220px;">
-          </div>
-          <div class="triage-actions">
-            <button class="btn btn-warn" onclick="submitTriage('acknowledge')">👁 Acknowledge</button>
-            <button class="btn btn-danger" onclick="submitTriage('escalate')">🚓 Escalate &amp; Dispatch</button>
-            <button class="btn btn-success" onclick="submitTriage('resolve')">✅ Mark Resolved</button>
+          </label>
+          <label class="ca-field">Operator note
+            <input type="text" id="caNote" placeholder="Operator field notes / badge ID…">
+          </label>
+          <div class="ca-btns">
+            <button class="ca-btn ca-btn-ack" type="button" data-action="acknowledge">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6" />
+              </svg>
+              Acknowledge
+            </button>
+            <button class="ca-btn ca-btn-esc" type="button" data-action="escalate">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" />
+              </svg>
+              Escalate &amp; dispatch
+            </button>
+            <button class="ca-btn ca-btn-res" type="button" data-action="resolve">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
+              Mark resolved
+            </button>
           </div>
         </div>
-        <div class="audit-trail" id="modalAuditTrail"></div>
+
+        <div class="ca-audit">
+          <div class="ca-audit-head">
+            <h3>Audit trail</h3><span><span id="caAuditCount">0</span> entries · newest first</span>
+          </div>
+          <ol id="caAuditList"></ol>
+        </div>
       </div>
-    </div>
+    </section>
   </div>
 
   <script>
-    const EDGE_HOST = '192.168.3.236';
-    const NOC_HOST = window.location.hostname || '192.168.3.203';
-    const ZONES = [
-      [
-        { title: 'Link Road Jn (CAM 04)', url: `http://${EDGE_HOST}:8889/cam_4_sub/`, tag: 'CTC-EDGE-01' },
-        { title: 'Badambadi Square (CAM 07)', url: `http://${EDGE_HOST}:8889/cam_7_sub/`, tag: 'CTC-EDGE-01' },
-        { title: 'OMP Flyover Entry (CAM 09)', url: `http://${EDGE_HOST}:8889/cam_9_sub/`, tag: 'CTC-EDGE-01' },
-        { title: 'Madhupatna Junction (CAM 11)', url: `http://${EDGE_HOST}:8889/cam_11_sub/`, tag: 'CTC-EDGE-01' }
-      ],
-      [
-        { title: 'Rasulgarh Square (CAM 12)', url: `http://${EDGE_HOST}:8889/cam_12_sub/`, tag: 'BBSR-CORRIDOR' },
-        { title: 'Vani Vihar NH-16 (CAM 22)', url: `http://${EDGE_HOST}:8889/cam_22_sub/`, tag: 'BBSR-CORRIDOR' },
-        { title: 'Jaydev Vihar (CAM 23)', url: `http://${EDGE_HOST}:8889/cam_23_sub/`, tag: 'BBSR-CORRIDOR' },
-        { title: 'Patia KIIT Square (CAM 64)', url: `http://${EDGE_HOST}:8889/cam_64_sub/`, tag: 'BBSR-CORRIDOR' }
-      ],
-      [
-        { title: 'Incident Relay Slot 1 (CAM 64)', url: `http://${NOC_HOST}:8889/live_CTC_OFFICE_01_cam_64/`, tag: 'NOC-RELAY' },
-        { title: 'Incident Relay Slot 2 (CAM 04)', url: `http://${NOC_HOST}:8889/live_CTC_OFFICE_01_cam_4/`, tag: 'NOC-RELAY' },
-        { title: 'Incident Relay Slot 3 (CAM 11)', url: `http://${NOC_HOST}:8889/live_CTC_OFFICE_01_cam_11/`, tag: 'NOC-RELAY' },
-        { title: 'Incident Relay Slot 4 (CAM 12)', url: `http://${NOC_HOST}:8889/live_CTC_OFFICE_01_cam_12/`, tag: 'NOC-RELAY' }
-      ]
-    ];
-    let currentZone = 0, autoShuffle = true, incidentsCache = [], activeIncident = null;
-    const autoPoppedIds = new Set();
+    (function () {
+      'use strict';
+      const HOST = window.location.hostname || '192.168.3.203';
+      const isLocalRunner = (HOST === '127.0.0.1' || HOST === 'localhost');
+      const EDGE_HOST = '192.168.3.236';
+      const NOC_HOST = HOST;
 
-    function initPreWarmedZones() {
-      ZONES.forEach((cams, zIdx) => {
-        document.getElementById(`zone-${zIdx}`).innerHTML = cams.map(c => `
-          <div class="feed-tile">
-            <div class="tile-bar"><span class="tile-name">${c.title}</span><span class="tile-tag">${c.tag}</span></div>
-            <iframe src="${c.url}" loading="eager"></iframe>
-          </div>
-        `).join('');
+      if (isLocalRunner) {
+        const edgeLink = document.getElementById('irEdgeLink');
+        edgeLink.href = '/';
+        edgeLink.removeAttribute('target');
+      }
+
+      // 4 Demo Location Groups (7 cameras each) per GEMINI.md Rule 5
+      const LOCATION_GROUPS = [
+        { id: 'loc-link', name: 'Link Road Junction', tag: 'CTC-EDGE-01 · GRP 1', cams: [4, 7, 9, 11, 12, 22, 23] },
+        { id: 'loc-badambadi', name: 'Badambadi Square', tag: 'CTC-EDGE-01 · GRP 2', cams: [27, 28, 29, 31, 32, 35, 36] },
+        { id: 'loc-omp', name: 'OMP Square', tag: 'CTC-EDGE-01 · GRP 3', cams: [37, 40, 41, 42, 44, 46, 48] },
+        { id: 'loc-madhupatna', name: 'Madhupatna Junction', tag: 'CTC-EDGE-01 · GRP 4', cams: [49, 51, 55, 59, 60, 62, 64] }
+      ];
+
+      const FIXED_ZONES = {
+        1: [
+          { ch: 4, title: 'Link Road Jn (CAM 04)', tag: 'CTC-EDGE-01', sub: 'Zone 1 · Cuttack core' },
+          { ch: 7, title: 'Badambadi Square (CAM 07)', tag: 'CTC-EDGE-01', sub: 'Zone 1 · Cuttack core' },
+          { ch: 9, title: 'OMP Flyover Entry (CAM 09)', tag: 'CTC-EDGE-01', sub: 'Zone 1 · Cuttack core' },
+          { ch: 11, title: 'Madhupatna Junction (CAM 11)', tag: 'CTC-EDGE-01', sub: 'Zone 1 · Cuttack core' }
+        ],
+        2: [
+          { ch: 12, title: 'Rasulgarh Square (CAM 12)', tag: 'BBSR-CORRIDOR', sub: 'Zone 2 · Bhubaneswar' },
+          { ch: 22, title: 'Vani Vihar NH-16 (CAM 22)', tag: 'BBSR-CORRIDOR', sub: 'Zone 2 · Bhubaneswar' },
+          { ch: 23, title: 'Jaydev Vihar (CAM 23)', tag: 'BBSR-CORRIDOR', sub: 'Zone 2 · Bhubaneswar' },
+          { ch: 64, title: 'Patia KIIT Square (CAM 64)', tag: 'BBSR-CORRIDOR', sub: 'Zone 2 · Bhubaneswar' }
+        ],
+        3: [
+          { ch: 64, title: 'Relay Slot 1 · CAM 64', tag: 'NOC-RELAY', sub: 'Zone 3 · Active relay', relay: 'live_CTC_OFFICE_01_cam_64' },
+          { ch: 4, title: 'Relay Slot 2 · CAM 04', tag: 'NOC-RELAY', sub: 'Zone 3 · Active relay', relay: 'live_CTC_OFFICE_01_cam_4' },
+          { ch: 11, title: 'Relay Slot 3 · CAM 11', tag: 'NOC-RELAY', sub: 'Zone 3 · Active relay', relay: 'live_CTC_OFFICE_01_cam_11' },
+          { ch: 12, title: 'Relay Slot 4 · CAM 12', tag: 'NOC-RELAY', sub: 'Zone 3 · Active relay', relay: 'live_CTC_OFFICE_01_cam_12' }
+        ]
+      };
+
+      const CAM_LABELS = {
+        4: 'Lift Lobby', 7: 'Stairwell', 9: 'Server Room', 11: 'Workstation Bay A', 12: 'Workstation Bay B'
+      };
+
+      const STATUS_MAP = {
+        NEW: { key: 'new', text: 'NEW' },
+        ACKNOWLEDGED: { key: 'ack', text: 'ACKNOWLEDGED' },
+        ESCALATED: { key: 'dispatched', text: 'DISPATCHED' },
+        RESOLVED: { key: 'resolved', text: 'RESOLVED' }
+      };
+
+      let currentZone = 0;
+      let autoShuffle = true;
+      let groupOffsets = [0, 0, 0, 0];
+      let incidentsCache = [];
+      let activeIncident = null;
+      let activeDrillGroup = null;
+      const autoPoppedIds = new Set();
+
+      function pad2(n) { return String(n).padStart(2, '0'); }
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+      }
+      function camPreviewImg(ch) {
+        const relayMap = { 4: 'images/relay-cam04.jpg', 11: 'images/relay-cam11.jpg', 12: 'images/relay-cam12.jpg', 64: 'images/relay-cam64.jpg' };
+        if (relayMap[ch]) return relayMap[ch];
+        return `images/wall-cam${((ch % 15) + 1)}.jpg`;
+      }
+      function parseCamNum(cameraId) {
+        const m = String(cameraId || '').match(/(\d+)/);
+        return m ? parseInt(m[1], 10) : null;
+      }
+      function activeIncidentForCam(ch) {
+        return incidentsCache.find(i => i.status !== 'RESOLVED' && parseCamNum(i.camera_id) === ch) || null;
+      }
+      function groupCriticalIncident(group) {
+        return incidentsCache.find(i => i.status !== 'RESOLVED' && group.cams.includes(parseCamNum(i.camera_id))) || null;
+      }
+
+      // Live IST clock
+      function updateClock() {
+        const d = new Date();
+        document.getElementById('irClock').textContent = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      // Shuffle toggle
+      const shuffleBtn = document.getElementById('irShuffle');
+      shuffleBtn.addEventListener('click', () => {
+        autoShuffle = !autoShuffle;
+        shuffleBtn.setAttribute('aria-pressed', autoShuffle ? 'true' : 'false');
       });
-    }
-    function selectZone(idx) {
-      currentZone = idx;
-      document.querySelectorAll('.zone-layer').forEach((el, i) => el.classList.toggle('visible', i === idx));
-      document.querySelectorAll('.zone-pill').forEach((btn, i) => btn.classList.toggle('active', i === idx));
-    }
-    function toggleAutoShuffle() {
-      autoShuffle = !autoShuffle;
-      document.getElementById('shuffleToggleBtn').textContent = autoShuffle ? '⏯ Auto-Shuffle: ON (20s)' : '⏸ Auto-Shuffle: PAUSED';
-    }
-    setInterval(() => {
-      document.getElementById('nocClock').textContent = `Federated Edge AI Telemetry • ${new Date().toLocaleTimeString()} IST • Node: ctc-srv10`;
-    }, 1000);
-    setInterval(() => { if (autoShuffle && !activeIncident) selectZone((currentZone + 1) % ZONES.length); }, 20000);
 
-    async function pollIncidents() {
-      try {
-        const res = await fetch('/noc-api/api/incidents');
-        if (!res.ok) return;
-        const data = await res.json();
-        incidentsCache = data.incidents || [];
+      // Zone tabs
+      document.getElementById('irZoneTabs').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-zone]');
+        if (!btn) return;
+        currentZone = parseInt(btn.getAttribute('data-zone'), 10);
+        document.querySelectorAll('#irZoneTabs button').forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+        renderWallSlots();
+      });
+
+      function buildMediaTag(ch, relayPath) {
+        const url = (!isLocalRunner && relayPath)
+          ? `http://${NOC_HOST}:8889/${relayPath}/`
+          : `http://${EDGE_HOST}:8889/cam_${ch}_sub/`;
+        return `<img src="${camPreviewImg(ch)}" alt="" onerror="this.style.display='none'"><iframe src="${url}" loading="eager" allow="autoplay"></iframe>`;
+      }
+
+      function renderWallSlots() {
+        const container = document.getElementById('irSlots');
+        if (currentZone === 0) {
+          container.innerHTML = LOCATION_GROUPS.map((group, gIdx) => {
+            const critInc = groupCriticalIncident(group);
+            const critCh = critInc ? parseCamNum(critInc.camera_id) : null;
+            const ch = critCh || group.cams[groupOffsets[gIdx] % group.cams.length];
+            const isPinned = Boolean(critInc);
+            const camName = CAM_LABELS[ch] || `Camera ${pad2(ch)}`;
+            const relayPath = critInc ? critInc.stream_path : null;
+
+            return `
+              <article class="ir-slot${isPinned ? ' has-incident is-pinned' : ''}" data-group-idx="${gIdx}" data-ch="${ch}" title="Double-click to open all 7 cameras in ${escapeHtml(group.name)}">
+                ${buildMediaTag(ch, relayPath)}
+                <div class="ir-slot-name">
+                  <strong>${escapeHtml(group.name)} · CAM ${pad2(ch)}</strong>
+                  <span>${escapeHtml(camName)} (${group.cams.indexOf(ch) + 1}/7)</span>
+                </div>
+                <span class="ir-relay-tag">${escapeHtml(group.tag)}</span>
+                ${isPinned ? `<span class="ir-pin-pill">📌 PINNED · T-10s / T+10s</span>` : ''}
+                <div class="ir-slot-foot">
+                  <span class="ir-live">${isPinned ? 'CRITICAL LOCK' : 'SHUFFLE 20s'} · <span class="ir-slot-hint">2× click 7-cam</span></span>
+                  ${critInc ? `
+                    <button class="ir-slot-alert" type="button" data-open-inc="${escapeHtml(critInc.id)}">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18v-6a5 5 0 0 1 10 0v6M5 21h14M12 3v1.5M4.2 6.2l1.1 1.1M19.8 6.2l-1.1 1.1M10 13a2 2 0 0 1 2-2"/></svg>
+                      ${escapeHtml(critInc.id)}
+                    </button>
+                  ` : ''}
+                </div>
+              </article>
+            `;
+          }).join('');
+        } else {
+          const items = FIXED_ZONES[currentZone] || FIXED_ZONES[1];
+          container.innerHTML = items.map(item => {
+            const inc = activeIncidentForCam(item.ch);
+            return `
+              <article class="ir-slot${inc ? ' has-incident is-pinned' : ''}" data-ch="${item.ch}">
+                ${buildMediaTag(item.ch, item.relay || (inc ? inc.stream_path : null))}
+                <div class="ir-slot-name">
+                  <strong>${escapeHtml(item.title)}</strong>
+                  <span>${escapeHtml(item.sub)}</span>
+                </div>
+                <span class="ir-relay-tag">${escapeHtml(item.tag)}</span>
+                ${inc ? `<span class="ir-pin-pill">📌 ACTIVE INCIDENT</span>` : ''}
+                <div class="ir-slot-foot">
+                  <span class="ir-live">LIVE · ${escapeHtml(item.sub)}</span>
+                  ${inc ? `
+                    <button class="ir-slot-alert" type="button" data-open-inc="${escapeHtml(inc.id)}">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18v-6a5 5 0 0 1 10 0v6M5 21h14M12 3v1.5M4.2 6.2l1.1 1.1M19.8 6.2l-1.1 1.1M10 13a2 2 0 0 1 2-2"/></svg>
+                      ${escapeHtml(inc.id)}
+                    </button>
+                  ` : ''}
+                </div>
+              </article>
+            `;
+          }).join('');
+        }
+      }
+
+      // Selective Shuffle Lock (20s): non-critical location tiles keep shuffling; critical tiles stay frozen/pinned
+      setInterval(() => {
+        if (!autoShuffle || currentZone !== 0) return;
+        let changed = false;
+        LOCATION_GROUPS.forEach((group, idx) => {
+          if (!groupCriticalIncident(group)) {
+            groupOffsets[idx] = (groupOffsets[idx] + 1) % group.cams.length;
+            changed = true;
+          }
+        });
+        if (changed) renderWallSlots();
+      }, 20000);
+
+      // Slot clicks & Double-Click Location Drill-Down
+      const slotsEl = document.getElementById('irSlots');
+      slotsEl.addEventListener('click', e => {
+        const alertBtn = e.target.closest('[data-open-inc]');
+        if (alertBtn) {
+          e.stopPropagation();
+          openTriageModalById(alertBtn.getAttribute('data-open-inc'));
+        }
+      });
+      slotsEl.addEventListener('dblclick', e => {
+        const slot = e.target.closest('.ir-slot');
+        if (!slot) return;
+        const gIdxAttr = slot.getAttribute('data-group-idx');
+        const ch = parseInt(slot.getAttribute('data-ch'), 10);
+        const group = gIdxAttr !== null
+          ? LOCATION_GROUPS[parseInt(gIdxAttr, 10)]
+          : LOCATION_GROUPS.find(g => g.cams.includes(ch)) || LOCATION_GROUPS[0];
+        openDrillDown(group);
+      });
+
+      // 7-Camera Location Drill-Down Modal
+      const drillOverlay = document.getElementById('irDrillOverlay');
+      function openDrillDown(group) {
+        activeDrillGroup = group;
+        const critInc = groupCriticalIncident(group);
+        const critCh = critInc ? parseCamNum(critInc.camera_id) : null;
+        const orderedCams = critCh
+          ? [critCh].concat(group.cams.filter(c => c !== critCh))
+          : group.cams.slice();
+
+        document.getElementById('irDrillTitle').textContent = `${group.name} — All 7 Cameras`;
+        document.getElementById('irDrillSub').textContent = critInc
+          ? `CRITICAL CAMERA CAM ${pad2(critCh)} PINNED AT TOP · T-10s / T+10s Forensic Review`
+          : `${group.tag} · No active critical incidents in this location`;
+
+        document.getElementById('irDrillGrid').innerHTML = orderedCams.map(ch => {
+          const inc = activeIncidentForCam(ch);
+          const isPinned = Boolean(inc);
+          const camLabel = CAM_LABELS[ch] || `Camera ${pad2(ch)}`;
+          return `
+            <div class="ir-drill-card${isPinned ? ' is-pinned' : ''}">
+              ${buildMediaTag(ch, inc ? inc.stream_path : null)}
+              <div class="ir-drill-card-bar">
+                <span class="ir-drill-card-title">${isPinned ? '📌 PINNED · ' : ''}${escapeHtml(camLabel)} (CAM ${pad2(ch)})</span>
+                ${isPinned ? `<span class="ir-status" data-status="${(STATUS_MAP[inc.status] || STATUS_MAP.NEW).key}">T-10s / T+10s · ${escapeHtml(inc.id)}</span>` : ''}
+              </div>
+              <div class="ir-drill-card-foot">
+                <span class="ir-live">${isPinned ? 'CRITICAL INCIDENT LOCKED' : 'LIVE EDGE FEED'}</span>
+                ${inc ? `<button class="ir-slot-alert" style="display:inline-flex;" type="button" data-drill-open="${escapeHtml(inc.id)}">Open Triage Alert</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        drillOverlay.hidden = false;
+        document.body.style.overflow = 'hidden';
+      }
+      function closeDrillDown() {
+        drillOverlay.hidden = true;
+        document.getElementById('irDrillGrid').innerHTML = '';
+        document.body.style.overflow = '';
+        activeDrillGroup = null;
+      }
+      document.getElementById('irDrillClose').addEventListener('click', closeDrillDown);
+      drillOverlay.addEventListener('click', e => {
+        const btn = e.target.closest('[data-drill-open]');
+        if (btn) {
+          const id = btn.getAttribute('data-drill-open');
+          closeDrillDown();
+          openTriageModalById(id);
+          return;
+        }
+        if (e.target === drillOverlay) closeDrillDown();
+      });
+
+      // ===================== INCIDENT QUEUE & POLLING =====================
+      let lastRenderSig = '';
+      async function pollIncidents() {
+        try {
+          const res = await fetch('/noc-api/api/incidents');
+          if (!res.ok) return;
+          const data = await res.json();
+          incidentsCache = data.incidents || [];
+          renderIncidentQueue();
+
+          const sig = incidentsCache.map(i => `${i.id}:${i.status}`).join('|');
+          if (sig !== lastRenderSig) {
+            lastRenderSig = sig;
+            renderWallSlots();
+            if (activeDrillGroup) openDrillDown(activeDrillGroup);
+          }
+
+          const newestNew = incidentsCache.find(i => i.status === 'NEW' && !autoPoppedIds.has(i.id));
+          if (newestNew) {
+            autoPoppedIds.add(newestNew.id);
+            openTriageModal(newestNew);
+          }
+        } catch (_) { }
+      }
+
+      function renderIncidentQueue() {
+        const list = document.getElementById('incidentList');
+        const newCount = incidentsCache.filter(i => i.status === 'NEW').length;
+        const countEl = document.getElementById('irNewCount');
+        countEl.textContent = newCount;
+        countEl.parentElement.style.background = newCount > 0 ? 'var(--ir-red)' : '#523426';
+
+        if (!incidentsCache.length) {
+          list.innerHTML = `<div style="font-size:12.5px; color:#c9ab98; text-align:center; padding:24px;">Monitoring federated edge nodes…</div>`;
+          return;
+        }
+
+        list.innerHTML = incidentsCache.map(inc => {
+          const st = STATUS_MAP[inc.status] || STATUS_MAP.NEW;
+          const isOpen = activeIncident && activeIncident.id === inc.id;
+          return `
+            <button class="ir-inc${isOpen ? ' is-open' : ''}" type="button" data-open="${escapeHtml(inc.id)}" data-status="${st.key}">
+              <span class="ir-inc-top">
+                <span class="ir-inc-id">${escapeHtml(inc.id)}</span>
+                <span class="ir-status" data-status="${st.key}">${st.text}</span>
+              </span>
+              <span class="ir-inc-site">${escapeHtml(inc.site_id)} · ${escapeHtml(String(inc.camera_id).toUpperCase())}</span>
+              <span class="ir-inc-zone">${escapeHtml(inc.zone)}</span>
+              <span class="ir-inc-meta">
+                <span>${escapeHtml(inc.timestamp)}</span>
+                ${inc.dispatch_unit ? `<span class="ir-inc-dispatch">· 🚓 ${escapeHtml(inc.dispatch_unit)}</span>` : ''}
+              </span>
+            </button>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('incidentList').addEventListener('click', e => {
+        const card = e.target.closest('[data-open]');
+        if (card) openTriageModalById(card.getAttribute('data-open'));
+      });
+
+      // ===================== COLLISION ALERT MODAL =====================
+      const caOverlay = document.getElementById('caOverlay');
+      function openTriageModalById(id) {
+        const found = incidentsCache.find(i => i.id === id);
+        if (found) openTriageModal(found);
+      }
+
+      function openTriageModal(inc) {
+        activeIncident = inc;
+        const st = STATUS_MAP[inc.status] || STATUS_MAP.NEW;
+        const camUpper = String(inc.camera_id || '').toUpperCase();
+        const chNum = parseCamNum(inc.camera_id) || 64;
+
+        document.getElementById('caOver').textContent = `${st.text} collision alert · ${inc.snapshot ? 'Edge AI snapshot' : 'NOC drill'}`;
+        document.getElementById('caTitle').textContent = inc.id;
+        document.getElementById('caSub').textContent = `${inc.site_id} · ${camUpper} · ${inc.zone}`;
+        const statusPill = document.getElementById('caStatus');
+        statusPill.setAttribute('data-status', st.key);
+        statusPill.textContent = st.text;
+
+        const snapWrap = document.getElementById('caSnapWrap');
+        if (inc.snapshot) {
+          snapWrap.className = 'ca-media';
+          snapWrap.innerHTML = `<img src="/noc-api/api/evidence/${encodeURIComponent(inc.snapshot)}" alt="Collision Snapshot">`;
+        } else {
+          snapWrap.className = 'ca-media ca-media-dim';
+          snapWrap.innerHTML = `
+            <img src="${camPreviewImg(chNum)}" alt="">
+            <div class="ca-nosnap">
+              <span class="ca-nosnap-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M9.5 5H15l1.5 2H20a1 1 0 0 1 1 1v9.5M17.5 19H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h3M14.1 14.1A3 3 0 0 1 9.9 9.9"/></svg></span>
+              <strong>Drill alert: no snapshot attached</strong>
+              <span>Verify the scene on the live WebRTC feed in stage 2</span>
+            </div>
+            <span class="ca-drill">DRILL</span>
+          `;
+        }
+
+        document.getElementById('caCorridor').textContent = inc.corridor || '—';
+        document.getElementById('caCoords').textContent = inc.coords || '—';
+        document.getElementById('caDetected').textContent = inc.timestamp || '—';
+
+        const streamBox = document.getElementById('caLiveStream');
+        const liveSrc = isLocalRunner
+          ? `http://${EDGE_HOST}:8889/cam_${chNum}_main/`
+          : `http://${NOC_HOST}:8889/${inc.stream_path}/`;
+        streamBox.innerHTML = `<iframe src="${liveSrc}" allow="autoplay"></iframe>`;
+
+        document.getElementById('caEndpoint').textContent = `http://${NOC_HOST}:8889/${inc.stream_path}/`;
+        document.getElementById('caNote').value = inc.notes || '';
+        if (inc.dispatch_unit) {
+          const sel = document.getElementById('caDispatch');
+          if (Array.from(sel.options).some(o => o.value === inc.dispatch_unit)) sel.value = inc.dispatch_unit;
+        }
+
+        const history = (inc.history || []).slice().reverse();
+        document.getElementById('caAuditCount').textContent = history.length;
+        document.getElementById('caAuditList').innerHTML = history.map(h => {
+          const act = String(h.action || '');
+          const kind = /resolved/i.test(act) ? 'resolved' : /escalated|dispatch/i.test(act) ? 'dispatched' : /acknowledged/i.test(act) ? 'ack' : 'new';
+          return `<li data-kind="${kind}"><time>${escapeHtml(h.ts)}</time><span>${escapeHtml(act)}</span></li>`;
+        }).join('');
+
+        setForensicWindow('live');
+        caOverlay.hidden = false;
+        document.body.style.overflow = 'hidden';
         renderIncidentQueue();
-        const newestNew = incidentsCache.find(i => i.status === 'NEW' && !autoPoppedIds.has(i.id));
-        if (newestNew) { autoPoppedIds.add(newestNew.id); openTriageModal(newestNew); }
-      } catch (e) {}
-    }
-    function renderIncidentQueue() {
-      const list = document.getElementById('incidentList');
-      const newCount = incidentsCache.filter(i => i.status === 'NEW').length;
-      const badge = document.getElementById('unackCount');
-      badge.textContent = `${newCount} NEW`;
-      badge.style.background = newCount > 0 ? '#dc2626' : '#334155';
-      if (!incidentsCache.length) return;
-      list.innerHTML = incidentsCache.map(inc => `
-        <div class="inc-card status-${inc.status}" onclick='openTriageModalById("${inc.id}")'>
-          <div class="inc-top"><span class="inc-id">${inc.id}</span><span class="status-pill pill-${inc.status}">${inc.status}</span></div>
-          <div class="inc-meta"><strong>${inc.site_id} • ${inc.camera_id.toUpperCase()}</strong><br>${inc.zone}</div>
-          <div class="inc-time">${inc.timestamp}${inc.dispatch_unit ? ' • 🚓 ' + inc.dispatch_unit : ''}</div>
-        </div>
-      `).join('');
-    }
-    function openTriageModalById(id) { const f = incidentsCache.find(i => i.id === id); if (f) openTriageModal(f); }
-    function openTriageModal(inc) {
-      activeIncident = inc;
-      document.getElementById('modalHeaderTitle').textContent = `🚨 ${inc.status} COLLISION ALERT — ${inc.id} (${inc.site_id} / ${inc.camera_id.toUpperCase()})`;
-      const snapBox = document.getElementById('modalSnapshotBox');
-      snapBox.innerHTML = inc.snapshot
-        ? `<img src="/noc-api/api/evidence/${encodeURIComponent(inc.snapshot)}" alt="Collision Snapshot">`
-        : `<div style="color:#94a3b8; font-size:12px; padding:16px; text-align:center;">Drill Alert (No snapshot attached — see live WebRTC stream on right)</div>`;
-      document.getElementById('modalGisMeta').innerHTML = `<strong>Corridor:</strong> ${inc.corridor} &nbsp;|&nbsp; <strong>GPS:</strong> ${inc.coords} &nbsp;|&nbsp; <strong>Detected:</strong> ${inc.timestamp}`;
-      document.getElementById('modalLiveStreamBox').innerHTML = `<iframe src="http://${NOC_HOST}:8889/${inc.stream_path}/"></iframe>`;
-      document.getElementById('modalStreamUrl').textContent = `Relayed WebRTC Endpoint: http://${NOC_HOST}:8889/${inc.stream_path}/`;
-      document.getElementById('triageNotesInput').value = inc.notes || '';
-      document.getElementById('modalAuditTrail').innerHTML = `<strong>Audit Trail:</strong> ` + (inc.history || []).map(h => `[${h.ts}] ${h.action}`).join(' &rarr; ');
-      document.getElementById('triageModal').classList.add('active');
-    }
-    function closeTriageModal() {
-      document.getElementById('triageModal').classList.remove('active');
-      document.getElementById('modalLiveStreamBox').innerHTML = '';
-      activeIncident = null;
-    }
-    async function submitTriage(action) {
-      if (!activeIncident) return;
-      const res = await fetch(`/noc-api/api/incidents/${activeIncident.id}/triage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action,
-          operator: 'NOC Supervisor',
-          dispatch_unit: document.getElementById('dispatchUnitSelect').value,
-          notes: document.getElementById('triageNotesInput').value
-        })
+      }
+
+      function closeTriageModal() {
+        caOverlay.hidden = true;
+        document.getElementById('caLiveStream').innerHTML = '';
+        document.body.style.overflow = '';
+        activeIncident = null;
+        renderIncidentQueue();
+      }
+
+      function setForensicWindow(win) {
+        document.querySelectorAll('.ca-forensic-btn').forEach(b => b.classList.toggle('is-active', b.getAttribute('data-window') === win));
+        const label = win === 'tminus' ? 'PRE-IMPACT BUFFER (T-10s)' : win === 'tplus' ? 'POST-IMPACT BUFFER (T+10s)' : 'LIVE RELAY';
+        document.getElementById('caForensicState').textContent = label;
+        document.getElementById('caLiveTag').textContent = win === 'live' ? '● LIVE · 4MP · WEBRTC' : `● FORENSIC · ${win === 'tminus' ? 'T-10s' : 'T+10s'}`;
+      }
+      document.querySelector('.ca-forensic-btns').addEventListener('click', e => {
+        const btn = e.target.closest('[data-window]');
+        if (btn) setForensicWindow(btn.getAttribute('data-window'));
       });
-      if (res.ok) { const d = await res.json(); await pollIncidents(); openTriageModal(d.incident); }
-    }
-    async function triggerDemoDrill() { await fetch('/noc-api/api/test-incident', { method: 'POST' }); await pollIncidents(); }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTriageModal(); });
-    initPreWarmedZones(); pollIncidents(); setInterval(pollIncidents, 2000);
+
+      caOverlay.querySelectorAll('[data-act="close-alert"]').forEach(b => b.addEventListener('click', closeTriageModal));
+      caOverlay.addEventListener('click', e => { if (e.target === caOverlay) closeTriageModal(); });
+
+      document.querySelectorAll('[data-action]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          if (!activeIncident) return;
+          const action = btn.getAttribute('data-action');
+          const res = await fetch(`/noc-api/api/incidents/${encodeURIComponent(activeIncident.id)}/triage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action,
+              operator: 'NOC Supervisor',
+              dispatch_unit: document.getElementById('caDispatch').value,
+              notes: document.getElementById('caNote').value
+            })
+          });
+          if (res.ok) {
+            const d = await res.json();
+            await pollIncidents();
+            openTriageModal(d.incident);
+          }
+        });
+      });
+
+      document.getElementById('caFull').addEventListener('click', () => {
+        const media = document.getElementById('caLiveWrap');
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (media.requestFullscreen) media.requestFullscreen();
+      });
+
+      const copyBtn = document.getElementById('caCopy');
+      copyBtn.addEventListener('click', () => {
+        const done = () => {
+          copyBtn.querySelector('span').textContent = 'Copied';
+          setTimeout(() => { copyBtn.querySelector('span').textContent = 'Copy'; }, 1800);
+        };
+        if (navigator.clipboard) navigator.clipboard.writeText(document.getElementById('caEndpoint').textContent).then(done, done);
+        else done();
+      });
+
+      document.getElementById('irTestAlert').addEventListener('click', async () => {
+        await fetch('/noc-api/api/test-incident', { method: 'POST' });
+        await pollIncidents();
+      });
+
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          if (!caOverlay.hidden) closeTriageModal();
+          else if (!drillOverlay.hidden) closeDrillDown();
+        }
+      });
+
+      renderWallSlots();
+      pollIncidents();
+      setInterval(pollIncidents, 2000);
+    })();
   </script>
 </body>
+
 </html>

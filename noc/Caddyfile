@@ -1,4 +1,4 @@
-﻿http://deploy.addsoft.local {
+http://deploy.addsoft.local {
     redir http://ansible.addsoft.local{uri} 301
 }
 http://ansible.addsoft.local {
@@ -21,6 +21,14 @@ http://noc.addsoft.local {
 }
 http://i3cnoc.addsoft.local {
     handle / {
+        root * /srv/noc-ui
+        file_server
+    }
+    handle /css/* {
+        root * /srv/noc-ui
+        file_server
+    }
+    handle /images/* {
         root * /srv/noc-ui
         file_server
     }

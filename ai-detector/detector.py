@@ -1,6 +1,6 @@
-import os, re, time, glob, uuid, threading, subprocess, requests, cv2
+import os, re, hmac, time, glob, uuid, threading, subprocess, requests, cv2
 import numpy as np
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import uvicorn
@@ -268,6 +268,64 @@ def ai_loop():
 
 # --- FastAPI Demo Control API ---
 app = FastAPI(title="Addsoft Edge AI Demo Controller")
+CREDENTIALS_FILE = os.getenv("CREDENTIALS_FILE", "/app/credentials.txt")
+active_sessions = {}  # token -> username
+auth_lock = threading.Lock()
+
+
+def verify_credentials_from_file(username: str, password: str) -> bool:
+    """Match username:password against credentials.txt."""
+    candidates = [CREDENTIALS_FILE, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "credentials.txt")]
+    path = next((p for p in candidates if p and os.path.exists(p)), None)
+    if not path:
+        return False
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or ":" not in line:
+                    continue
+                stored_user, stored_pass = line.split(":", 1)
+                if hmac.compare_digest(stored_user.strip(), username) and hmac.compare_digest(stored_pass.strip(), password):
+                    return True
+    except Exception as e:
+        print(f"[WARN] Failed reading credentials file: {e}", flush=True)
+    return False
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/login")
+def login_user(req: LoginRequest, response: Response):
+    username = req.username.strip()
+    if not verify_credentials_from_file(username, req.password):
+        raise HTTPException(status_code=401, detail="Invalid user ID or password.")
+    token = uuid.uuid4().hex
+    with auth_lock:
+        active_sessions[token] = username
+    response.set_cookie(key="uccc_session", value=token, path="/", samesite="lax")
+    return {"ok": True, "username": username, "token": token}
+
+
+@app.get("/auth")
+def check_auth(request: Request):
+    token = request.cookies.get("uccc_session") or request.headers.get("X-Auth-Token", "")
+    with auth_lock:
+        user = active_sessions.get(token)
+    return {"authenticated": bool(user), "username": user}
+
+
+@app.post("/logout")
+def logout_user(request: Request, response: Response):
+    token = request.cookies.get("uccc_session") or request.headers.get("X-Auth-Token", "")
+    with auth_lock:
+        active_sessions.pop(token, None)
+    response.delete_cookie(key="uccc_session", path="/")
+    return {"ok": True}
+
 
 class ModeUpdate(BaseModel):
     mode: str  # "muted" | "armed" | "test"

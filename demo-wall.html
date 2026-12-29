@@ -1,566 +1,956 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-  <meta charset="UTF-8">
-  <title>Addsoft I3C Edge AI & Media Gateway — Demo Control Wall</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { background: #0b0e14; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 14px 16px; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid #1e293b; padding-bottom: 10px; }
-    h2 { margin: 0; font-size: 17px; font-weight: 600; color: #38bdf8; }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .status { font-size: 12px; color: #94a3b8; margin-right: 6px; }
-
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
-    .cam-card { background: #000; border: 2px solid #1e293b; border-radius: 8px; overflow: hidden; position: relative; transition: border-color 0.2s, box-shadow 0.2s; }
-    .cam-card.state-armed { border-color: #ef4444; box-shadow: 0 0 12px rgba(239, 68, 68, 0.28); }
-    .cam-card.state-test { border-color: #f59e0b; box-shadow: 0 0 10px rgba(245, 158, 11, 0.22); }
-    .cam-card.state-injecting { border-color: #a855f7; box-shadow: 0 0 16px rgba(168, 85, 247, 0.5); }
-
-    .cam-header { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; background: linear-gradient(to bottom, rgba(0,0,0,0.9), transparent); z-index: 10; gap: 6px; }
-    .cam-title { font-size: 12px; font-weight: 600; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .cam-actions { display: flex; gap: 5px; align-items: center; }
-
-    .btn { background: rgba(15, 23, 42, 0.9); color: #38bdf8; border: 1px solid #38bdf8; border-radius: 4px; padding: 4px 8px; font-size: 11px; cursor: pointer; font-weight: 600; }
-    .btn:hover { background: #38bdf8; color: #0f172a; }
-    .btn-danger { border-color: #ef4444; color: #fca5a5; }
-    .btn-danger:hover { background: #ef4444; color: #fff; }
-    .btn-purple { border-color: #c084fc; color: #e9d5ff; }
-    .btn-purple:hover { background: #a855f7; color: #fff; }
-
-    .mode-pill { border-radius: 4px; padding: 3px 7px; font-size: 10px; font-weight: 700; cursor: pointer; border: 1px solid transparent; text-transform: uppercase; letter-spacing: 0.4px; }
-    .mode-muted { background: rgba(30, 41, 59, 0.92); color: #94a3b8; border-color: #475569; }
-    .mode-armed { background: #dc2626; color: #fff; border-color: #fca5a5; }
-    .mode-test  { background: #d97706; color: #fff; border-color: #fcd34d; }
-
-    .video-wrap { position: relative; width: 100%; height: 220px; background: #05070a; }
-    .video-wrap iframe { width: 100%; height: 100%; border: none; display: block; }
-    .box-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
-
-    /* Modals */
-    .modal { display: none; position: fixed; inset: 0; background: rgba(5, 8, 15, 0.94); z-index: 100; flex-direction: column; padding: 16px; }
-    .modal.active { display: flex; }
-    .modal-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .modal-title { font-size: 18px; font-weight: 700; color: #38bdf8; }
-    .modal-viewer { flex: 1; background: #000; border: 1px solid #334155; border-radius: 8px; overflow: hidden; position: relative; }
-    .modal-viewer iframe, .modal-viewer video { width: 100%; height: 100%; border: none; object-fit: contain; }
-    .seek-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #1e293b; padding: 10px 14px; border-radius: 8px; margin-top: 10px; }
-    .seek-bar label { font-size: 12px; color: #cbd5e1; }
-    .seek-bar input, .seek-bar select { background: #0f172a; color: #fff; border: 1px solid #475569; padding: 5px 8px; border-radius: 4px; font-size: 12px; }
-    .badge-live { background: #dc2626; color: #fff; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; }
-
-    /* Crash Injector Dialog */
-    .dialog-card { max-width: 520px; width: 100%; margin: auto; background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 20px; box-shadow: 0 20px 40px rgba(0,0,0,0.7); }
-    .dialog-card h3 { margin: 0 0 6px 0; color: #c084fc; font-size: 17px; }
-    .dialog-card p { margin: 0 0 14px 0; font-size: 12px; color: #94a3b8; line-height: 1.45; }
-    .form-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
-    .form-row label { font-size: 12px; font-weight: 600; color: #cbd5e1; }
-    .form-row select, .form-row input[type="file"] { background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 7px 10px; font-size: 13px; }
-    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>u3cedge · Addsoft Edge AI &amp; Media Gateway</title>
+  <link rel="icon" href="images/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&amp;display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-  <header>
-    <div>
-      <h2>Addsoft Edge AI &amp; Media Gateway — Federated Demo Wall</h2>
-      <div class="status" id="statusText">Scanning NVR channels &amp; AI controller...</div>
-    </div>
-    <div class="toolbar">
-      <button class="btn btn-purple" onclick="openInjectModal()">⚡ Single-Shot Crash Simulator</button>
-      <button class="btn btn-danger" onclick="muteAllCameras()">🔕 Mute All Alerts</button>
-    </div>
-  </header>
 
-  <div class="grid" id="grid"></div>
+<body class="wall">
 
-  <!-- Single-Shot Crash Injector Dialog -->
-  <div class="modal" id="injectModal">
-    <div class="dialog-card">
-      <h3>⚡ Single-Shot Crash Simulator</h3>
-      <p>Plays a normalized 16:9 crash clip <strong>once</strong> on the selected camera, triggers <strong>1 single alert</strong> (with automatic deduplication), and immediately restores the live NVR feed when finished.</p>
+  <!-- ===================== FEDERATED DEMO WALL ===================== -->
+  <div class="dw-page" id="dwPage" hidden>
 
-      <div class="form-row">
-        <label>1A. Fetch &amp; Normalize from YouTube / Video URL (Optional)</label>
-        <div style="display:flex; gap:6px;">
-          <input type="text" id="clipUrlInput" placeholder="https://www.youtube.com/watch?v=..." style="flex:1; background:#1e293b; color:#f8fafc; border:1px solid #475569; border-radius:6px; padding:7px 10px; font-size:12px;">
-          <button class="btn btn-purple" onclick="fetchClipFromUrl()">Fetch URL</button>
-        </div>
-        <div style="display:flex; gap:8px; align-items:center; margin-top:4px;">
-          <span style="font-size:11px; color:#94a3b8;">Trim Start (s):</span>
-          <input type="number" id="clipStartSec" value="0" min="0" step="1" style="width:65px; background:#1e293b; color:#fff; border:1px solid #475569; border-radius:4px; padding:4px 6px; font-size:12px;">
-          <span style="font-size:11px; color:#94a3b8;">Duration (s):</span>
-          <input type="number" id="clipDurSec" value="15" min="3" max="60" step="1" style="width:65px; background:#1e293b; color:#fff; border:1px solid #475569; border-radius:4px; padding:4px 6px; font-size:12px;">
-          <span style="font-size:11px; color:#64748b;">(Auto-converts to 1280×720 H.264)</span>
+    <header class="dw-bar">
+      <div class="dw-brand">
+        <span class="dw-seal">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5" />
+          </svg>
+        </span>
+        <div class="dw-brand-text">
+          <span class="dw-over">Addsoft Edge AI &amp; Media Gateway</span>
+          <h1 class="dw-title">Federated demo wall</h1>
         </div>
       </div>
 
-      <div class="form-row">
-        <label>1B. Or Upload Local MP4 File (Optional)</label>
-        <div style="display:flex; gap:8px;">
-          <input type="file" id="clipFileInput" accept="video/mp4,video/*" style="flex:1;">
-          <button class="btn" onclick="uploadAndNormalizeClip()">Upload</button>
-        </div>
+      <div class="dw-stats" aria-live="polite">
+        <span class="dw-stat"><span class="dw-dot-online"></span><span id="dwOnlineCount">0</span>&nbsp;cameras
+          online</span>
+        <span class="dw-stat dw-stat-armed">Armed <b id="dwArmedCount">0</b></span>
+        <span class="dw-stat dw-stat-test">Test <b id="dwTestCount">0</b></span>
+        <span class="dw-hint" id="dwHint">Scanning NVR channels &amp; AI controller…</span>
       </div>
 
-      <div class="form-row">
-        <label>2. Target Camera</label>
-        <select id="injectCamSelect"></select>
+      <div class="dw-actions">
+        <button class="dw-btn-ghost" type="button" id="dwMuteAll">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9a6 6 0 0 1 9.6-4.8M18 9c0 6 2.5 7 2.5 7H8M10 20a2 2 0 0 0 4 0M3 3l18 18" />
+          </svg>
+          Mute all alerts
+        </button>
+        <button class="dw-btn-grad" type="button" id="dwOpenSim" aria-haspopup="dialog" aria-controls="csOverlay">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor" />
+          </svg>
+          Crash simulator
+        </button>
+        <button class="dw-btn-ghost" type="button" id="dwLogout" title="Sign out to login page">Sign out</button>
+        <a class="dw-go" id="dwNocLink" href="http://i3cnoc.addsoft.local" aria-label="Open U3C NOC Incident Relay Wall"
+          title="Open U3C NOC Incident Relay Wall">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
+        </a>
       </div>
+    </header>
 
-      <div class="form-row">
-        <label>3. Normalized Crash Clip</label>
-        <div style="display:flex; gap:8px; align-items:center;">
-          <select id="injectClipSelect" style="flex:1;">
-            <option value="">-- Loading clips --</option>
-          </select>
-          <button type="button" onclick="deleteSelectedClip()" title="Delete selected saved clip" style="background:#dc2626; color:#fff; border:none; border-radius:6px; padding:8px 12px; font-weight:600; cursor:pointer; white-space:nowrap;">Delete Clip</button>
-        </div>
-      </div>
-
-      <div class="form-row" style="flex-direction:row; align-items:center; gap:8px;">
-        <input type="checkbox" id="injectAutoArm" checked>
-        <label for="injectAutoArm" style="font-weight:400;">Temporarily Arm camera for Telegram + NOC Wall pop-up during clip, then revert</label>
-      </div>
-
-      <div id="injectStatus" style="font-size:12px; color:#38bdf8; min-height:18px;"></div>
-
-      <div class="dialog-actions">
-        <button class="btn" style="border-color:#64748b; color:#cbd5e1;" onclick="closeInjectModal()">Cancel</button>
-        <button class="btn" style="background:#dc2626; border-color:#ef4444; color:#fff;" onclick="stopCrashInjection()">Stop Injection</button><button class="btn btn-purple" onclick="triggerCrashInjection()">▶ Inject Single-Shot Crash</button>
-      </div>
-    </div>
+    <main class="dw-grid" id="dwGrid" aria-label="Camera tiles"></main>
   </div>
 
-  <!-- Enlarged Single-Camera + NVR Playback Seek View -->
-  <div class="modal" id="modal">
-    <div class="modal-top">
-      <div class="modal-title" id="modalTitle">Camera View</div>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <span class="badge-live" id="modeBadge">LIVE WEBRTC</span>
-        <button class="btn" onclick="switchToLive('sub')">Live (Fast)</button>
-        <button class="btn" onclick="switchToLive('main')">Live (4MP HD)</button>
-        <button class="btn btn-danger" onclick="closeModal()">Back to Grid (Esc)</button>
+  <!-- ===================== ENLARGE (LIGHTBOX + NVR FORENSIC SEEK) ===================== -->
+  <div class="dw-lightbox" id="dwLightbox" hidden>
+    <section class="dw-lb-card" role="dialog" aria-modal="true" aria-label="Enlarged camera">
+      <div class="dw-lb-media" id="dwLbMedia">
+        <div id="dwLbStream"></div>
+        <canvas class="box-canvas" id="dwLbCanvas" width="960" height="540"></canvas>
+        <div class="dw-lb-head">
+          <span class="dw-lb-tag">ENLARGED</span>
+          <span class="dw-lb-id" id="dwLbId">CAM 04</span>
+          <span class="dw-lb-name" id="dwLbName">Lift Lobby</span>
+          <span class="dw-lb-live" id="dwLbBadge">● LIVE WEBRTC</span>
+          <div class="dw-lb-actions">
+            <button type="button" class="dw-lb-qbtn is-active" id="dwLbFastBtn">Live (Fast)</button>
+            <button type="button" class="dw-lb-qbtn" id="dwLbHdBtn">Live (4MP HD)</button>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <div class="modal-viewer" id="viewerContainer"></div>
+      <div class="dw-lb-seek">
+        <label>NVR Forensic Seek:</label>
+        <label>Start Time
+          <input type="datetime-local" id="seekStart" step="1">
+        </label>
+        <label>Duration
+          <select id="seekDuration">
+            <option value="60" selected>1 Minute</option>
+            <option value="180">3 Minutes</option>
+            <option value="300">5 Minutes</option>
+            <option value="600">10 Minutes</option>
+          </select>
+        </label>
+        <button type="button" class="dw-lb-seek-btn" id="dwSeekBtn">Seek &amp; Play Recording</button>
+        <span class="dw-lb-seek-hint" id="seekHint">Checking recorded buffer…</span>
+      </div>
 
-    <div class="seek-bar">
-      <label><strong>NVR Forensic Seek:</strong></label>
-      <label>Start Time: <input type="datetime-local" id="seekStart" step="1"></label>
-      <label>Clip Duration:
-        <select id="seekDuration">
-          <option value="60" selected>1 Minute</option>
-          <option value="180">3 Minutes</option>
-          <option value="300">5 Minutes</option>
-          <option value="600">10 Minutes</option>
-        </select>
-      </label>
-      <button class="btn" onclick="playRecording()">Seek &amp; Play Recording</button>
-      <span style="font-size:11px; color:#94a3b8;" id="seekHint">Checking recorded buffer...</span>
-    </div>
+      <div class="dw-lb-foot">
+        <span><span id="dwLbIp">192.168.3.240</span> · NVR live &amp; recorded feed</span>
+        <button type="button" id="dwLbClose">Back to demo wall</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===================== SINGLE-SHOT CRASH SIMULATOR (MODAL) ===================== -->
+  <div class="cs-overlay" id="csOverlay" hidden>
+    <section class="cs-modal" role="dialog" aria-modal="true" aria-labelledby="csTitle">
+
+      <div class="cs-head">
+        <span class="cs-head-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor" />
+          </svg>
+        </span>
+        <div class="cs-head-text">
+          <span class="cs-head-over">NOC test tool</span>
+          <h2 id="csTitle">Single-shot crash simulator</h2>
+        </div>
+        <button class="cs-close" type="button" data-act="close-sim" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="cs-body">
+        <div class="cs-intro">
+          <p>Plays a normalised 16:9 crash clip on one camera, raises a single alert (with automatic deduplication),
+            then hands the tile back to its live NVR feed.</p>
+          <div class="cs-chips">
+            <span class="cs-chip"><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 4.5v15l12-7.5z" fill="currentColor" />
+              </svg>Plays once</span>
+            <span class="cs-chip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0" />
+              </svg>One alert · duplicates suppressed</span>
+            <span class="cs-chip"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>Live feed restores itself</span>
+          </div>
+        </div>
+
+        <!-- Step 1 -->
+        <div class="cs-step">
+          <div class="cs-step-head"><span class="cs-step-title"><span class="cs-step-num">1</span>Crash clip
+              source</span></div>
+          <div class="cs-seg" role="group" aria-label="Clip source">
+            <button type="button" data-source="url" aria-pressed="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path
+                  d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+              </svg>
+              YouTube or video URL
+            </button>
+            <button type="button" data-source="file" aria-pressed="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 16V4M6 10l6-6 6 6M4 20h16" />
+              </svg>
+              Upload local MP4
+            </button>
+          </div>
+
+          <div class="cs-panel cs-panel-url" data-panel="url">
+            <div class="cs-row">
+              <label class="cs-field cs-grow" for="csUrl">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path
+                    d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+                </svg>
+                <span class="dw-sr">Video URL</span>
+                <input id="csUrl" type="url" placeholder="https://www.youtube.com/watch?v=…">
+              </label>
+              <button class="cs-btn-out" type="button" id="csFetch">Fetch URL</button>
+            </div>
+            <div class="cs-trim">
+              <label class="cs-label" for="csTrim">Trim start<span class="cs-field"><input id="csTrim" type="number"
+                    min="0" value="0"><span class="cs-unit">sec</span></span></label>
+              <label class="cs-label" for="csDuration">Duration<span class="cs-field"><input id="csDuration"
+                    type="number" min="3" max="60" value="15"><span class="cs-unit">sec</span></span></label>
+              <div class="cs-label">Output<span class="cs-output"><svg width="16" height="16" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                    <path d="M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4" />
+                  </svg>1280×720 · H.264</span></div>
+            </div>
+          </div>
+
+          <div class="cs-panel" data-panel="file" hidden>
+            <div class="cs-drop" id="csDrop">
+              <span class="cs-drop-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <path d="M12 16V4M6 10l6-6 6 6M4 20h16" />
+                </svg></span>
+              <div class="cs-drop-text">
+                <strong>Drop an MP4 here, or choose a file</strong>
+                <span id="csFileNote">Converted to 1280×720 H.264 (16:9) before it is saved</span>
+              </div>
+              <label class="cs-btn-out cs-file">Choose file<input id="csFile" type="file"
+                  accept="video/mp4,video/*"></label>
+              <button class="cs-btn-dark" type="button" id="csUpload">Upload</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="cs-step">
+          <div class="cs-step-head"><label class="cs-step-title" for="csCam"><span class="cs-step-num">2</span>Target
+              camera</label></div>
+          <div class="cs-target">
+            <div class="cs-thumb"><img id="csThumb" src="images/wall-cam1.jpg" alt="Camera preview"><span>● LIVE</span>
+            </div>
+            <div class="cs-target-pick">
+              <select class="cs-select" id="csCam"></select>
+              <span class="cs-target-note"><span id="csCamIp">192.168.3.240</span> · the tile shows the clip, then
+                returns to live</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="cs-step">
+          <div class="cs-step-head">
+            <span class="cs-step-title"><span class="cs-step-num">3</span>Normalised crash clip</span>
+            <span class="cs-step-meta"><span id="csClipCount">0</span> saved</span>
+          </div>
+          <div class="cs-clips" role="radiogroup" aria-label="Normalised crash clip" id="csClips"></div>
+          <div class="cs-empty" id="csEmpty" hidden>No clips saved yet. Fetch a URL or upload an MP4 in step 1.</div>
+        </div>
+
+        <!-- Arm switch -->
+        <div class="cs-arm">
+          <div class="cs-arm-text">
+            <strong>Arm this camera during the clip</strong>
+            <span>Sends the Telegram alert and the NOC wall pop-up, then reverts to its current setting</span>
+          </div>
+          <button class="cs-switch" type="button" role="switch" aria-checked="true" id="csArm"
+            aria-label="Arm this camera during the clip"></button>
+        </div>
+
+        <!-- Feedback & Injection status -->
+        <div class="cs-feedback" id="csFeedback" hidden></div>
+        <div class="cs-status" id="csStatus" hidden>
+          <div class="cs-status-line"><span>Injecting on <span id="csStatusCam">CAM 04</span> · single-shot alert
+              armed</span></div>
+          <div class="cs-progress" id="csProgress"><span></span></div>
+        </div>
+      </div>
+
+      <div class="cs-foot">
+        <span class="cs-summary" id="csSummary">Select a camera and clip to inject</span>
+        <div class="cs-foot-btns">
+          <button class="cs-btn cs-btn-cancel" type="button" data-act="close-sim">Cancel</button>
+          <button class="cs-btn cs-btn-stop" type="button" id="csStop" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 5h14v14H5z" fill="currentColor" />
+            </svg>
+            Stop injection
+          </button>
+          <button class="cs-btn cs-btn-inject" type="button" id="csInject">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 4.5v15l12-7.5z" fill="currentColor" />
+            </svg>
+            Inject single-shot crash
+          </button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>
-    const HOST = window.location.hostname || '192.168.3.236';
-    const camNames = {
-      4:  "Lift Lobby (CAM 04)",
-      7:  "Stairwell (CAM 07)",
-      9:  "Server Room (CAM 09)",
-      11: "Workstation Bay A (CAM 11)",
-      12: "Workstation Bay B (CAM 12)"
-    };
+    (function () {
+      'use strict';
+      const HOST = window.location.hostname || '192.168.3.236';
+      const isLocalRunner = (HOST === '127.0.0.1' || HOST === 'localhost');
+      document.getElementById('dwNocLink').href = isLocalRunner ? '/noc/' : 'http://i3cnoc.addsoft.local';
 
-    let activeCameras = [];
-    let camModes = {};
-    let availableClips = [];
-    let activeCam = null;
+      const camNames = {
+        4: 'Lift Lobby (CAM 04)',
+        7: 'Stairwell (CAM 07)',
+        9: 'Server Room (CAM 09)',
+        11: 'Workstation Bay A (CAM 11)',
+        12: 'Workstation Bay B (CAM 12)'
+      };
 
-    function toLocalInputString(dateObj) {
-      const pad = n => String(n).padStart(2, '0');
-      return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}:${pad(dateObj.getSeconds())}`;
-    }
+      const locationMap = {
+        4: 'Link Road Jn', 7: 'Link Road Jn', 9: 'Link Road Jn', 11: 'Link Road Jn', 12: 'Link Road Jn', 22: 'Link Road Jn', 23: 'Link Road Jn',
+        27: 'Badambadi Sq', 28: 'Badambadi Sq', 29: 'Badambadi Sq', 31: 'Badambadi Sq', 32: 'Badambadi Sq', 35: 'Badambadi Sq', 36: 'Badambadi Sq',
+        37: 'OMP Square', 40: 'OMP Square', 41: 'OMP Square', 42: 'OMP Square', 44: 'OMP Square', 46: 'OMP Square', 48: 'OMP Square',
+        49: 'Madhupatna Jn', 51: 'Madhupatna Jn', 55: 'Madhupatna Jn', 59: 'Madhupatna Jn', 60: 'Madhupatna Jn', 62: 'Madhupatna Jn', 64: 'Madhupatna Jn'
+      };
 
-    async function loadActiveCameras() {
-      try {
-        const [pathsRes, ctrlRes] = await Promise.all([
-          fetch(`/api/v3/paths/list?itemsPerPage=200`),
-          fetch(`/control/state`).catch(() => null)
-        ]);
-        const data = await pathsRes.json();
-        if (ctrlRes && ctrlRes.ok) {
-          const st = await ctrlRes.json();
-          camModes = st.modes || {};
-          availableClips = st.clips || [];
+      let activeCameras = [];
+      let camModes = {};
+      let availableClips = [];
+      let activeInjections = {};
+      let latestBoxes = {};
+      let localPreviewMode = false;
+      let activeCam = null;
+      let selectedClipName = '';
+      let droppedFile = null;
+      let lastFocus = null;
+
+      function pad2(n) { return String(n).padStart(2, '0'); }
+      function previewForIndex(idx) { return `images/wall-cam${(idx % 15) + 1}.jpg`; }
+      function toLocalInputString(dateObj) {
+        return `${dateObj.getFullYear()}-${pad2(dateObj.getMonth() + 1)}-${pad2(dateObj.getDate())}T${pad2(dateObj.getHours())}:${pad2(dateObj.getMinutes())}:${pad2(dateObj.getSeconds())}`;
+      }
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+      }
+
+      async function loadActiveCameras() {
+        try {
+          const [pathsRes, ctrlRes] = await Promise.all([
+            fetch('/api/v3/paths/list?itemsPerPage=200'),
+            fetch('/control/state').catch(() => null)
+          ]);
+          const data = await pathsRes.json();
+          if (ctrlRes && ctrlRes.ok) {
+            const st = await ctrlRes.json();
+            camModes = st.modes || {};
+            availableClips = st.clips || [];
+            activeInjections = st.injections || {};
+            latestBoxes = st.boxes || {};
+            localPreviewMode = Boolean(st.local_preview);
+          }
+
+          activeCameras = (data.items || [])
+            .filter(p => p.name.endsWith('_sub') && p.ready === true)
+            .map((p, idx) => {
+              const ch = parseInt(p.name.split('_')[1], 10);
+              const fullLabel = camNames[ch] || `Camera ${pad2(ch)} (CAM ${ch})`;
+              const shortName = fullLabel.replace(/\s*\(CAM\s*\d+\)$/i, '');
+              return {
+                ch,
+                label: fullLabel,
+                shortName,
+                camCode: `CAM ${pad2(ch)}`,
+                zoneTag: locationMap[ch] || 'Edge Node',
+                subPath: `cam_${ch}_sub`,
+                mainPath: `cam_${ch}_main`,
+                preview: previewForIndex(idx)
+              };
+            })
+            .sort((a, b) => a.ch - b.ch)
+            .map((c, idx) => Object.assign(c, { preview: previewForIndex(idx) }));
+          renderGrid();
+          populateTargetSelect();
+          renderClipList();
+        } catch (err) {
+          document.getElementById('dwHint').textContent = `Error loading streams: ${err.message}`;
         }
-
-        activeCameras = (data.items || [])
-          .filter(p => p.name.endsWith('_sub') && p.ready === true)
-          .map(p => {
-            const ch = parseInt(p.name.split('_')[1], 10);
-            const label = camNames[ch] || `Camera ${String(ch).padStart(2, '0')} (CAM ${ch})`;
-            return { ch, label, subPath: `cam_${ch}_sub`, mainPath: `cam_${ch}_main` };
-          })
-          .sort((a, b) => a.ch - b.ch);
-
-        renderGrid();
-      } catch (err) {
-        document.getElementById('statusText').textContent = `Error loading streams: ${err.message}`;
       }
-    }
 
-    function renderGrid() {
-      const grid = document.getElementById('grid');
-      grid.innerHTML = '';
-
-      activeCameras.forEach(cam => {
-        const mode = camModes[String(cam.ch)] || 'muted';
-        const card = document.createElement('div');
-        card.className = `cam-card state-${mode}`;
-        card.id = `card-${cam.ch}`;
-        card.innerHTML = `
-          <div class="cam-header">
-            <span class="cam-title">${cam.label}</span>
-            <div class="cam-actions">
-              <button class="mode-pill mode-${mode}" id="pill-${cam.ch}" onclick="cycleCamMode(${cam.ch})" title="Click to toggle Muted / Armed / Test">
-                ${mode === 'armed' ? '🚨 ARMED' : mode === 'test' ? '🧪 TEST' : '🔕 MUTED'}
-              </button>
-              <button class="btn" onclick="enlargeCam(${cam.ch}, '${cam.label.replace(/'/g, "\\'")}')">Enlarge</button>
-            </div>
-          </div>
-          <div class="video-wrap">
-            <iframe src="http://${HOST}:8889/${cam.subPath}/" loading="lazy"></iframe>
-            <canvas class="box-canvas" id="canvas-${cam.ch}" width="640" height="360"></canvas>
-          </div>
-        `;
-        grid.appendChild(card);
-      });
-
-      updateHeaderStatus();
-    }
-
-    function updateHeaderStatus() {
-      const armedCount = Object.values(camModes).filter(m => m === 'armed').length;
-      const testCount = Object.values(camModes).filter(m => m === 'test').length;
-      document.getElementById('statusText').textContent =
-        `${activeCameras.length} Online Cameras | Armed: ${armedCount} | Test: ${testCount} (Click badge on any tile to toggle alerts)`;
-    }
-
-    async function cycleCamMode(ch) {
-      const order = ['muted', 'armed', 'test'];
-      const curr = camModes[String(ch)] || 'muted';
-      const next = order[(order.indexOf(curr) + 1) % order.length];
-      try {
-        const res = await fetch(`/control/mode/${ch}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: next })
-        });
-        if (res.ok) {
-          camModes[String(ch)] = next;
-          applyCardState(ch, next, false);
-          updateHeaderStatus();
-        }
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    async function muteAllCameras() {
-      try {
-        await fetch(`/control/mute-all`, { method: 'POST' });
-        Object.keys(camModes).forEach(k => {
-          camModes[k] = 'muted';
-          applyCardState(parseInt(k, 10), 'muted', false);
-        });
-        updateHeaderStatus();
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    function applyCardState(ch, mode, isInjecting) {
-      const card = document.getElementById(`card-${ch}`);
-      const pill = document.getElementById(`pill-${ch}`);
-      if (!card || !pill) return;
-      card.className = `cam-card state-${mode}${isInjecting ? ' state-injecting' : ''}`;
-      pill.className = `mode-pill mode-${mode}`;
-      pill.textContent = isInjecting ? '⚡ INJECTING' : (mode === 'armed' ? '🚨 ARMED' : mode === 'test' ? '🧪 TEST' : '🔕 MUTED');
-    }
-
-    // Poll AI controller state every 500ms for live bounding boxes & injection status
-    async function pollControllerState() {
-      try {
-        const res = await fetch(`/control/state`);
-        if (!res.ok) return;
-        const st = await res.json();
-        camModes = st.modes || camModes;
-        availableClips = st.clips || availableClips;
-        const boxesMap = st.boxes || {};
-        const injections = st.injections || {};
+      function renderGrid() {
+        const grid = document.getElementById('dwGrid');
+        grid.innerHTML = '';
 
         activeCameras.forEach(cam => {
-          const key = String(cam.ch);
-          const inj = injections[key] || null;
-          applyCardState(cam.ch, camModes[key] || 'muted', Boolean(inj));
-          drawOverlayBoxes(cam.ch, boxesMap[key] || [], inj);
+          const mode = camModes[String(cam.ch)] || 'muted';
+          const inj = activeInjections[String(cam.ch)] || null;
+          const card = document.createElement('article');
+          card.className = `dw-tile${mode === 'armed' ? ' is-armed' : mode === 'test' ? ' is-test' : ''}${inj ? ' is-testing' : ''}`;
+          card.id = `card-${cam.ch}`;
+          card.dataset.ch = String(cam.ch);
+
+          const mediaHtml = localPreviewMode
+            ? `<img class="dw-tile-img" src="${cam.preview}" alt="${escapeHtml(cam.shortName)} live view">`
+            : `<iframe src="http://${HOST}:8889/${cam.subPath}/" loading="lazy"></iframe>`;
+
+          card.innerHTML = `
+            <div class="video-wrap">
+              ${mediaHtml}
+              <canvas class="box-canvas" id="canvas-${cam.ch}" width="640" height="360"></canvas>
+            </div>
+            <div class="dw-tile-shade"></div>
+            <div class="dw-tile-name">
+              <strong>${escapeHtml(cam.shortName)}</strong>
+              <span>${cam.camCode} · ${escapeHtml(cam.zoneTag)}</span>
+            </div>
+            <button class="dw-badge" type="button" id="pill-${cam.ch}" aria-pressed="${mode === 'armed'}" title="Click to cycle Muted / Armed / Test">
+              <svg class="dw-ic-belloff" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 9.6-4.8M18 9c0 6 2.5 7 2.5 7H8M10 20a2 2 0 0 0 4 0M3 3l18 18"/></svg>
+              <svg class="dw-ic-bell" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0"/></svg>
+              <span class="dw-badge-text">${badgeLabel(mode, Boolean(inj))}</span>
+            </button>
+            <div class="dw-crash-tag">
+              <span><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/></svg>CRASH TEST · PLAYING ONCE</span>
+            </div>
+            <div class="dw-tile-foot">
+              <span class="dw-ip">192.168.3.240 · CH ${pad2(cam.ch)}</span>
+              <span class="dw-foot-right">
+                <span class="dw-pill" id="ai-pill-${cam.ch}">AI</span>
+                <span class="dw-pill dw-pill-test">Crash test</span>
+                <button class="dw-enlarge" type="button" aria-label="Enlarge ${escapeHtml(cam.label)}" title="Enlarge &amp; Forensic Seek">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+                </button>
+              </span>
+            </div>
+          `;
+
+          card.querySelector(`#pill-${cam.ch}`).addEventListener('click', () => cycleCamMode(cam.ch));
+          card.querySelector('.dw-enlarge').addEventListener('click', e => enlargeCam(cam, e.currentTarget));
+          grid.appendChild(card);
+
+          drawOverlayBoxes(cam.ch, latestBoxes[String(cam.ch)] || [], inj);
         });
+
         updateHeaderStatus();
-      } catch (e) { /* silent retry */ }
-    }
-
-    // Draw normalized 0..1 boxes inside letterboxed 16:9 content rectangle
-    function drawOverlayBoxes(ch, boxes, inj = null) {
-      const canvas = document.getElementById(`canvas-${ch}`);
-      if (!canvas) return;
-      const wrap = canvas.parentElement;
-      let vid = wrap.querySelector('video.inj-player');
-      if (inj && inj.clip) {
-        if (!vid) {
-          vid = document.createElement('video');
-          vid.className = 'inj-player';
-          vid.src = '/control/clips/file/' + encodeURIComponent(inj.clip) + '?t=' + encodeURIComponent(inj.injection_id || '');
-          vid.autoplay = true;
-          vid.loop = true;
-          vid.muted = true;
-          vid.playsInline = true;
-          vid.style.cssText = 'width:100%;height:100%;object-fit:contain;position:absolute;inset:0;z-index:5;background:#000;';
-          wrap.appendChild(vid);
-        }
-      } else if (vid) {
-        vid.remove();
       }
 
-      const ctx = canvas.getContext('2d');
-      const cw = canvas.width, chH = canvas.height;
-      ctx.clearRect(0, 0, cw, chH);
-      if (!boxes || boxes.length === 0) return;
-
-      boxes.forEach(b => {
-        const x = b.x1 * cw, y = b.y1 * chH;
-        const w = (b.x2 - b.x1) * cw, h = (b.y2 - b.y1) * chH;
-        ctx.strokeStyle = b.alert ? '#ef4444' : '#38bdf8';
-        ctx.lineWidth = b.alert ? 3 : 2;
-        ctx.strokeRect(x, y, w, h);
-
-        const tag = `${b.label} ${Math.round(b.conf * 100)}%`;
-        ctx.font = 'bold 11px system-ui, sans-serif';
-        const tw = ctx.measureText(tag).width + 8;
-        ctx.fillStyle = b.alert ? 'rgba(220,38,38,0.9)' : 'rgba(15,23,42,0.85)';
-        ctx.fillRect(x, Math.max(0, y - 16), tw, 16);
-        ctx.fillStyle = '#fff';
-        ctx.fillText(tag, x + 4, Math.max(12, y - 4));
-      });
-    }
-
-    // Crash Injector Dialog Handlers
-    function openInjectModal() {
-      const camSel = document.getElementById('injectCamSelect');
-      camSel.innerHTML = activeCameras.map((c, idx) =>
-        `<option value="${c.ch}" ${idx === 0 ? 'selected' : ''}>${c.label}</option>`
-      ).join('');
-      refreshClipDropdown();
-      document.getElementById('injectStatus').textContent = '';
-      document.getElementById('injectModal').classList.add('active');
-    }
-
-    function closeInjectModal() {
-      document.getElementById('injectModal').classList.remove('active');
-    }
-
-    function refreshClipDropdown(selectedClip = '') {
-      const clipSel = document.getElementById('injectClipSelect');
-      if (availableClips.length === 0) {
-        clipSel.innerHTML = `<option value="">No normalized clips yet — upload an MP4 above</option>`;
-        return;
+      function badgeLabel(mode, isInjecting) {
+        if (isInjecting) return 'INJECTING';
+        if (mode === 'armed') return 'ARMED';
+        if (mode === 'test') return 'TEST';
+        return 'MUTED';
       }
-      clipSel.innerHTML = availableClips.map(c =>
-        `<option value="${c}" ${c === selectedClip ? 'selected' : ''}>${c}</option>`
-      ).join('');
-    }
 
-        async function fetchClipFromUrl() {
-      const url = document.getElementById('clipUrlInput').value.trim();
-      const startSec = parseFloat(document.getElementById('clipStartSec').value) || 0;
-      const durationSec = parseFloat(document.getElementById('clipDurSec').value) || 15;
-      const status = document.getElementById('injectStatus');
-      if (!url) {
-        status.textContent = 'Paste a YouTube or direct MP4 URL first.';
-        return;
+      function updateHeaderStatus() {
+        const armedCount = Object.values(camModes).filter(m => m === 'armed').length;
+        const testCount = Object.values(camModes).filter(m => m === 'test').length + Object.keys(activeInjections).length;
+        document.getElementById('dwOnlineCount').textContent = activeCameras.length;
+        document.getElementById('dwArmedCount').textContent = armedCount;
+        document.getElementById('dwTestCount').textContent = testCount;
+        document.getElementById('dwHint').textContent = 'Select a tile badge to cycle Muted / Armed / Test';
       }
-      status.textContent = 'Downloading via yt-dlp & normalizing to 1280×720 H.264 (takes ~5–10s)...';
-      try {
-        const res = await fetch(`/control/clips/fetch-url`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, start_sec: startSec, duration_sec: durationSec })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'URL fetch failed');
-        if (!availableClips.includes(data.clip)) availableClips.push(data.clip);
-        refreshClipDropdown(data.clip);
-        status.textContent = `Ready: ${data.clip} downloaded & normalized!`;
-      } catch (e) {
-        status.textContent = `Error: ${e.message}`;
-      }
-    }
-    async function uploadAndNormalizeClip() {
-      const input = document.getElementById('clipFileInput');
-      const status = document.getElementById('injectStatus');
-      if (!input.files || !input.files[0]) {
-        status.textContent = 'Select a video file first.';
-        return;
-      }
-      const fd = new FormData();
-      fd.append('file', input.files[0]);
-      status.textContent = 'Uploading & normalizing clip to 1280×720 H.264 Baseline...';
-      try {
-        const res = await fetch(`/control/clips/upload`, { method: 'POST', body: fd });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Upload failed');
-        if (!availableClips.includes(data.clip)) availableClips.push(data.clip);
-        refreshClipDropdown(data.clip);
-        status.textContent = `Ready: ${data.clip} normalized for WebRTC.`;
-      } catch (e) {
-        status.textContent = `Error: ${e.message}`;
-      }
-    }
 
-    async function triggerCrashInjection() {
-      const ch = parseInt(document.getElementById('injectCamSelect').value, 10);
-      const clip = document.getElementById('injectClipSelect').value;
-      const autoArm = document.getElementById('injectAutoArm').checked;
-      const status = document.getElementById('injectStatus');
-      if (!clip) {
-        status.textContent = 'Select or upload a crash clip first.';
-        return;
+      function applyCardState(ch, mode, isInjecting) {
+        const card = document.getElementById(`card-${ch}`);
+        const pill = document.getElementById(`pill-${ch}`);
+        if (!card || !pill) return;
+        card.className = `dw-tile${mode === 'armed' ? ' is-armed' : mode === 'test' ? ' is-test' : ''}${isInjecting ? ' is-testing' : ''}`;
+        pill.setAttribute('aria-pressed', mode === 'armed' ? 'true' : 'false');
+        pill.querySelector('.dw-badge-text').textContent = badgeLabel(mode, isInjecting);
       }
-      status.textContent = `Starting single-shot crash injection on CAM ${ch}...`;
-      try {
-        const res = await fetch(`/control/inject`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ch, clip, auto_arm: autoArm })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Injection failed');
-        status.textContent = `Injected (${data.injection_id}) on CAM ${ch}! Returning to wall...`;
-        setTimeout(closeInjectModal, 900);
-      } catch (e) {
-        status.textContent = `Error: ${e.message}`;
-      }
-    }
 
-    // Enlarge & NVR Seek Handlers
-    async function enlargeCam(ch, label) {
-      activeCam = { ch, label, mainPath: `cam_${ch}_main`, subPath: `cam_${ch}_sub` };
-      document.getElementById('modalTitle').textContent = label;
-      document.getElementById('modal').classList.add('active');
-      switchToLive('sub');
-
-      const hint = document.getElementById('seekHint');
-      hint.textContent = 'Checking available recording segments...';
-      try {
-        const listRes = await fetch(`/playback/list?path=${activeCam.subPath}`);
-        if (listRes.ok) {
-          const spans = await listRes.json();
-          if (spans && spans.length > 0) {
-            const earliest = new Date(spans[0].start);
-            const latestSpan = spans[spans.length - 1];
-            const latestEnd = new Date(new Date(latestSpan.start).getTime() + latestSpan.duration * 1000);
-            const defaultSeek = new Date(Math.max(earliest.getTime(), latestEnd.getTime() - 90000));
-            document.getElementById('seekStart').value = toLocalInputString(defaultSeek);
-            hint.textContent = `Available buffer: ${earliest.toLocaleTimeString()} to ${latestEnd.toLocaleTimeString()}`;
-            return;
+      async function cycleCamMode(ch) {
+        const order = ['muted', 'armed', 'test'];
+        const curr = camModes[String(ch)] || 'muted';
+        const next = order[(order.indexOf(curr) + 1) % order.length];
+        try {
+          const res = await fetch(`/control/mode/${ch}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: next })
+          });
+          if (res.ok) {
+            camModes[String(ch)] = next;
+            applyCardState(ch, next, Boolean(activeInjections[String(ch)]));
+            updateHeaderStatus();
           }
-        }
-        hint.textContent = 'Recording buffer warming up — wait ~60s for first segment.';
-      } catch (e) {
-        hint.textContent = `Buffer check note: ${e.message}`;
+        } catch (e) { console.error(e); }
       }
-    }
 
-    function switchToLive(quality = 'sub') {
-      if (!activeCam) return;
-      const streamPath = quality === 'main' ? activeCam.mainPath : activeCam.subPath;
-      document.getElementById('modeBadge').textContent = quality === 'main' ? 'LIVE 4MP HD WEBRTC' : 'LIVE WEBRTC (FAST)';
-      document.getElementById('modeBadge').style.background = '#dc2626';
-      document.getElementById('viewerContainer').innerHTML =
-        `<iframe src="http://${HOST}:8889/${streamPath}/"></iframe>`;
-    }
-
-    function playRecording() {
-      if (!activeCam) return;
-      const startVal = document.getElementById('seekStart').value;
-      const duration = document.getElementById('seekDuration').value;
-      if (!startVal) return alert('Choose a start date and time.');
-      const isoStart = new Date(startVal).toISOString();
-      const playbackUrl = `/playback/get?path=${activeCam.subPath}&start=${encodeURIComponent(isoStart)}&duration=${duration}&format=mp4`;
-      document.getElementById('modeBadge').textContent = 'RECORDED PLAYBACK (MP4)';
-      document.getElementById('modeBadge').style.background = '#0284c7';
-      document.getElementById('viewerContainer').innerHTML =
-        `<video src="${playbackUrl}" controls autoplay playsinline onerror="document.getElementById('seekHint').textContent='No recording found for that timestamp.'"></video>`;
-    }
-
-    function closeModal() {
-      document.getElementById('modal').classList.remove('active');
-      document.getElementById('viewerContainer').innerHTML = '';
-      activeCam = null;
-    }
-
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        closeModal();
-        closeInjectModal();
+      async function muteAllCameras() {
+        try {
+          await fetch('/control/mute-all', { method: 'POST' });
+          Object.keys(camModes).forEach(k => {
+            camModes[k] = 'muted';
+            applyCardState(parseInt(k, 10), 'muted', Boolean(activeInjections[k]));
+          });
+          updateHeaderStatus();
+        } catch (e) { console.error(e); }
       }
-    });
+      document.getElementById('dwMuteAll').addEventListener('click', muteAllCameras);
 
-    loadActiveCameras();
-    setInterval(pollControllerState, 500);
-      if (data && data.injections) {
-      document.querySelectorAll('[data-cam], [id^="tile-"], +cam-tile').forEach(tile => {
-        const m = (data.cams ? (tile.dataset.cam || tile.id || tile.textContent || '') : '').match(/\b(\d{1,2})\b/);
-        if (!m) return;
-        const ch = m[1];
-        const inj = data.injections[ch];
-        const iframe = tile.querySelector('iframe');
-        let vid = tile.querySelector('video.inj-player');
+      // Draw normalized 0..1 boxes inside .video-wrap + manage video.inj-player (z-index: 5) under canvas (z-index: 6)
+      function renderBoxesOnCanvas(canvas, boxes) {
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const cw = canvas.width, chH = canvas.height;
+        ctx.clearRect(0, 0, cw, chH);
+        if (!boxes || boxes.length === 0) return;
+
+        boxes.forEach(b => {
+          const x = b.x1 * cw, y = b.y1 * chH;
+          const w = (b.x2 - b.x1) * cw, h = (b.y2 - b.y1) * chH;
+          ctx.strokeStyle = b.alert ? '#ef4444' : '#38bdf8';
+          ctx.lineWidth = b.alert ? 3 : 2;
+          ctx.strokeRect(x, y, w, h);
+
+          const tag = `${b.label} ${Math.round(b.conf * 100)}%`;
+          ctx.font = 'bold 11px "Noto Sans", system-ui, sans-serif';
+          const tw = ctx.measureText(tag).width + 8;
+          ctx.fillStyle = b.alert ? 'rgba(220,38,38,0.92)' : 'rgba(29,18,12,0.86)';
+          ctx.fillRect(x, Math.max(0, y - 16), tw, 16);
+          ctx.fillStyle = '#fff';
+          ctx.fillText(tag, x + 4, Math.max(12, y - 4));
+        });
+      }
+
+      function drawOverlayBoxes(ch, boxes, inj) {
+        const canvas = document.getElementById(`canvas-${ch}`);
+        if (!canvas) return;
+        const wrap = canvas.parentElement;
+        let vid = wrap.querySelector('video.inj-player');
         if (inj && inj.clip) {
-          if (!vid && iframe) {
+          if (!vid) {
             vid = document.createElement('video');
             vid.className = 'inj-player';
             vid.src = '/control/clips/file/' + encodeURIComponent(inj.clip) + '?t=' + encodeURIComponent(inj.injection_id || '');
             vid.autoplay = true;
-          vid.loop = true;
+            vid.loop = true;
             vid.muted = true;
             vid.playsInline = true;
-            vid.style.cssText = 'width:100%;height:100%;object-fit:cover;position:absolute;inset:0;z-index:5;background:#000;';
-            iframe.parentElement.style.position = 'relative';
-            iframe.parentElement.appendChild(vid);
+            vid.style.cssText = 'width:100%;height:100%;object-fit:contain;position:absolute;inset:0;z-index:5;background:#000;';
+            wrap.appendChild(vid);
           }
         } else if (vid) {
           vid.remove();
         }
-      });
-    }
 
-        async function stopCrashInjection() {
-      const ch = parseInt(document.getElementById('injectCamSelect').value, 10);
-      const status = document.getElementById('injectStatus');
-      const res = await fetch(`/control/inject/stop/${ch}`, { method: 'POST' });
-      if (res.ok) {
-        status.textContent = `Stopped injection on CAM ${ch}. Restored live feed.`;
-        if (typeof pollControllerState === 'function') pollControllerState();
+        const aiPill = document.getElementById(`ai-pill-${ch}`);
+        if (aiPill) {
+          const hasDetections = boxes && boxes.length > 0;
+          aiPill.className = hasDetections ? 'dw-pill dw-pill-ai' : 'dw-pill';
+          aiPill.textContent = hasDetections ? 'AI detect' : 'AI';
+        }
+        renderBoxesOnCanvas(canvas, boxes);
       }
-    }
 
-    async function deleteSelectedClip() {
-      const sel = document.getElementById('injectClipSelect');
-      if (!sel || !sel.value) return;
-      if (!confirm('Delete saved clip ' + sel.value + '?')) return;
-      await fetch('/control/clips/' + encodeURIComponent(sel.value), { method: 'DELETE' });
-      if (typeof pollControllerState === 'function') pollControllerState();
-    }
-</script>
+      async function pollControllerState() {
+        try {
+          const res = await fetch('/control/state');
+          if (!res.ok) return;
+          const st = await res.json();
+          camModes = st.modes || camModes;
+          const prevClipsKey = availableClips.join('|');
+          availableClips = st.clips || availableClips;
+          activeInjections = st.injections || {};
+          latestBoxes = st.boxes || {};
+          localPreviewMode = Boolean(st.local_preview);
+
+          activeCameras.forEach(cam => {
+            const key = String(cam.ch);
+            const inj = activeInjections[key] || null;
+            applyCardState(cam.ch, camModes[key] || 'muted', Boolean(inj));
+            drawOverlayBoxes(cam.ch, latestBoxes[key] || [], inj);
+          });
+
+          if (activeCam) {
+            renderBoxesOnCanvas(document.getElementById('dwLbCanvas'), latestBoxes[String(activeCam.ch)] || []);
+          }
+
+          if (prevClipsKey !== availableClips.join('|')) {
+            renderClipList();
+          }
+          syncSimInjectionUi();
+          updateHeaderStatus();
+        } catch (_) { }
+      }
+
+      // ===================== ENLARGE LIGHTBOX + NVR FORENSIC SEEK =====================
+      const lightbox = document.getElementById('dwLightbox');
+      const lbFastBtn = document.getElementById('dwLbFastBtn');
+      const lbHdBtn = document.getElementById('dwLbHdBtn');
+
+      async function enlargeCam(cam, opener) {
+        activeCam = cam;
+        lastFocus = opener || document.activeElement;
+        document.getElementById('dwLbId').textContent = cam.camCode;
+        document.getElementById('dwLbName').textContent = `${cam.shortName} · ${cam.zoneTag}`;
+        document.getElementById('dwLbIp').textContent = `192.168.3.240 · ${cam.subPath}`;
+        lightbox.hidden = false;
+        document.body.style.overflow = 'hidden';
+        switchToLive('sub');
+
+        const hint = document.getElementById('seekHint');
+        hint.textContent = 'Checking available recording segments…';
+        try {
+          const listRes = await fetch(`/playback/list?path=${encodeURIComponent(cam.subPath)}`);
+          if (listRes.ok) {
+            const spans = await listRes.json();
+            if (spans && spans.length > 0) {
+              const earliest = new Date(spans[0].start);
+              const latestSpan = spans[spans.length - 1];
+              const latestEnd = new Date(new Date(latestSpan.start).getTime() + latestSpan.duration * 1000);
+              const defaultSeek = new Date(Math.max(earliest.getTime(), latestEnd.getTime() - 90000));
+              document.getElementById('seekStart').value = toLocalInputString(defaultSeek);
+              hint.textContent = `Buffer: ${earliest.toLocaleTimeString()} – ${latestEnd.toLocaleTimeString()}`;
+              return;
+            }
+          }
+          document.getElementById('seekStart').value = toLocalInputString(new Date(Date.now() - 60000));
+          hint.textContent = 'Recording buffer warming up — wait ~60s for first segment.';
+        } catch (e) {
+          hint.textContent = `Buffer check note: ${e.message}`;
+        }
+      }
+
+      function switchToLive(quality) {
+        if (!activeCam) return;
+        const isMain = quality === 'main';
+        lbFastBtn.classList.toggle('is-active', !isMain);
+        lbHdBtn.classList.toggle('is-active', isMain);
+        const streamPath = isMain ? activeCam.mainPath : activeCam.subPath;
+        document.getElementById('dwLbBadge').textContent = isMain ? '● LIVE 4MP HD WEBRTC' : '● LIVE WEBRTC (FAST)';
+
+        const inj = activeInjections[String(activeCam.ch)];
+        const box = document.getElementById('dwLbStream');
+        if (inj && inj.clip) {
+          box.innerHTML = `<video src="/control/clips/file/${encodeURIComponent(inj.clip)}?t=${encodeURIComponent(inj.injection_id || '')}" autoplay loop muted playsinline></video>`;
+        } else if (localPreviewMode) {
+          box.innerHTML = `<img src="${activeCam.preview}" alt="${escapeHtml(activeCam.label)}">`;
+        } else {
+          box.innerHTML = `<iframe src="http://${HOST}:8889/${streamPath}/"></iframe>`;
+        }
+      }
+
+      function playRecording() {
+        if (!activeCam) return;
+        const startVal = document.getElementById('seekStart').value;
+        const duration = document.getElementById('seekDuration').value;
+        if (!startVal) {
+          document.getElementById('seekHint').textContent = 'Choose a start date and time first.';
+          return;
+        }
+        const isoStart = new Date(startVal).toISOString();
+        const playbackUrl = `/playback/get?path=${encodeURIComponent(activeCam.subPath)}&start=${encodeURIComponent(isoStart)}&duration=${encodeURIComponent(duration)}&format=mp4`;
+        lbFastBtn.classList.remove('is-active');
+        lbHdBtn.classList.remove('is-active');
+        document.getElementById('dwLbBadge').textContent = '● RECORDED PLAYBACK (MP4)';
+        document.getElementById('dwLbStream').innerHTML =
+          `<video src="${playbackUrl}" controls autoplay playsinline onerror="document.getElementById('seekHint').textContent='No recording found for that timestamp.'"></video>`;
+      }
+
+      function closeLightbox() {
+        lightbox.hidden = true;
+        document.body.style.overflow = '';
+        document.getElementById('dwLbStream').innerHTML = '';
+        activeCam = null;
+        if (lastFocus && lastFocus.focus) lastFocus.focus();
+      }
+
+      lbFastBtn.addEventListener('click', () => switchToLive('sub'));
+      lbHdBtn.addEventListener('click', () => switchToLive('main'));
+      document.getElementById('dwSeekBtn').addEventListener('click', playRecording);
+      document.getElementById('dwLbClose').addEventListener('click', closeLightbox);
+      lightbox.addEventListener('click', e => { if (e.target === lightbox) closeLightbox(); });
+
+      // ===================== SINGLE-SHOT CRASH SIMULATOR MODAL =====================
+      const overlay = document.getElementById('csOverlay');
+      const camSelect = document.getElementById('csCam');
+      const armSwitch = document.getElementById('csArm');
+      const injectBtn = document.getElementById('csInject');
+      const stopBtn = document.getElementById('csStop');
+      const simStatus = document.getElementById('csStatus');
+      const simProgress = document.getElementById('csProgress');
+      const clipListEl = document.getElementById('csClips');
+      const feedbackEl = document.getElementById('csFeedback');
+
+      function setSimFeedback(msg, kind) {
+        if (!msg) {
+          feedbackEl.hidden = true;
+          feedbackEl.textContent = '';
+          feedbackEl.className = 'cs-feedback';
+          return;
+        }
+        feedbackEl.hidden = false;
+        feedbackEl.textContent = msg;
+        feedbackEl.className = `cs-feedback${kind === 'error' ? ' is-error' : kind === 'ok' ? ' is-ok' : ''}`;
+      }
+
+      function openSimModal(opener) {
+        lastFocus = opener || document.activeElement;
+        populateTargetSelect();
+        renderClipList();
+        syncSimInjectionUi();
+        setSimFeedback('');
+        overlay.hidden = false;
+        document.body.style.overflow = 'hidden';
+        overlay.querySelector('.cs-close').focus();
+      }
+
+      function closeSimModal() {
+        overlay.hidden = true;
+        document.body.style.overflow = '';
+        if (lastFocus && lastFocus.focus) lastFocus.focus();
+      }
+
+      document.getElementById('dwOpenSim').addEventListener('click', e => openSimModal(e.currentTarget));
+      overlay.querySelectorAll('[data-act="close-sim"]').forEach(b => b.addEventListener('click', closeSimModal));
+      overlay.addEventListener('click', e => { if (e.target === overlay) closeSimModal(); });
+
+      overlay.querySelectorAll('[data-source]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const src = btn.getAttribute('data-source');
+          overlay.querySelectorAll('[data-source]').forEach(b => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+          overlay.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.getAttribute('data-panel') !== src; });
+        });
+      });
+
+      const drop = document.getElementById('csDrop');
+      const fileInput = document.getElementById('csFile');
+      const fileNote = document.getElementById('csFileNote');
+      const defaultFileNote = fileNote.textContent;
+
+      function showChosenFile(file) {
+        if (!file) return;
+        droppedFile = file;
+        fileNote.textContent = '';
+        const span = document.createElement('span');
+        span.className = 'cs-file-name';
+        span.textContent = file.name;
+        fileNote.appendChild(span);
+        fileNote.appendChild(document.createTextNode(' · ready to upload'));
+      }
+      fileInput.addEventListener('change', () => {
+        if (fileInput.files[0]) showChosenFile(fileInput.files[0]);
+        else { droppedFile = null; fileNote.textContent = defaultFileNote; }
+      });
+      ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('is-over'); }));
+      ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('is-over'); }));
+      drop.addEventListener('drop', e => {
+        if (e.dataTransfer && e.dataTransfer.files[0]) showChosenFile(e.dataTransfer.files[0]);
+      });
+
+      function populateTargetSelect() {
+        const prev = camSelect.value;
+        camSelect.innerHTML = activeCameras.map(c =>
+          `<option value="${c.ch}" data-src="${c.preview}">${escapeHtml(c.label)}</option>`
+        ).join('');
+        if (prev && activeCameras.some(c => String(c.ch) === prev)) camSelect.value = prev;
+        updateTargetPreview();
+      }
+
+      function updateTargetPreview() {
+        const opt = camSelect.options[camSelect.selectedIndex];
+        if (!opt) return;
+        document.getElementById('csThumb').src = opt.getAttribute('data-src') || 'images/wall-cam1.jpg';
+        document.getElementById('csThumb').alt = opt.text + ' preview';
+        document.getElementById('csCamIp').textContent = `192.168.3.240 · CAM ${pad2(opt.value)}`;
+        syncSimInjectionUi();
+        updateSimSummary();
+      }
+      camSelect.addEventListener('change', updateTargetPreview);
+
+      function renderClipList(preferClip) {
+        if (preferClip) selectedClipName = preferClip;
+        if (!selectedClipName || !availableClips.includes(selectedClipName)) {
+          selectedClipName = availableClips[0] || '';
+        }
+        document.getElementById('csClipCount').textContent = availableClips.length;
+        document.getElementById('csEmpty').hidden = availableClips.length > 0;
+        clipListEl.innerHTML = availableClips.map(clip => {
+          const sel = clip === selectedClipName;
+          return `
+            <div class="cs-clip${sel ? ' is-selected' : ''}" data-clip="${escapeHtml(clip)}">
+              <button class="cs-clip-pick" type="button" role="radio" aria-checked="${sel}">
+                <span class="cs-radio"></span>
+                <span class="cs-clip-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M16 9h4M4 15h4M16 15h4"/></svg></span>
+                <span class="cs-clip-text"><strong>${escapeHtml(clip)}</strong><span>1280×720 · H.264 · normalised</span></span>
+              </button>
+              <button class="cs-clip-del" type="button" aria-label="Delete ${escapeHtml(clip)}" title="Delete Clip">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+              </button>
+            </div>
+          `;
+        }).join('');
+        updateSimSummary();
+      }
+
+      clipListEl.addEventListener('click', async e => {
+        const row = e.target.closest('.cs-clip');
+        if (!row) return;
+        const clipName = row.getAttribute('data-clip');
+        if (e.target.closest('.cs-clip-del')) {
+          if (!confirm(`Delete saved clip ${clipName}?`)) return;
+          try {
+            const res = await fetch('/control/clips/' + encodeURIComponent(clipName), { method: 'DELETE' });
+            if (!res.ok) throw new Error('Delete failed');
+            availableClips = availableClips.filter(c => c !== clipName);
+            renderClipList();
+            setSimFeedback(`Deleted clip ${clipName}.`, 'ok');
+          } catch (err) {
+            setSimFeedback(`Delete error: ${err.message}`, 'error');
+          }
+        } else if (e.target.closest('.cs-clip-pick')) {
+          selectedClipName = clipName;
+          renderClipList(clipName);
+        }
+      });
+
+      function isAutoArm() { return armSwitch.getAttribute('aria-checked') === 'true'; }
+      armSwitch.addEventListener('click', () => {
+        armSwitch.setAttribute('aria-checked', isAutoArm() ? 'false' : 'true');
+        updateSimSummary();
+      });
+
+      function updateSimSummary() {
+        const opt = camSelect.options[camSelect.selectedIndex];
+        const camText = opt ? opt.text : 'No camera';
+        injectBtn.disabled = !selectedClipName || !opt;
+        document.getElementById('csSummary').textContent = selectedClipName && opt
+          ? `${camText} · ${selectedClipName}${isAutoArm() ? ' · armed for the clip' : ' · stays muted'}`
+          : 'Choose or add a clip to continue';
+      }
+
+      function syncSimInjectionUi() {
+        const ch = camSelect.value;
+        const inj = ch ? activeInjections[String(ch)] : null;
+        if (inj) {
+          const opt = camSelect.options[camSelect.selectedIndex];
+          document.getElementById('csStatusCam').textContent = opt ? opt.text : `CAM ${ch}`;
+          simStatus.hidden = false;
+          stopBtn.hidden = false;
+          injectBtn.hidden = true;
+        } else {
+          simProgress.classList.remove('is-running');
+          simStatus.hidden = true;
+          stopBtn.hidden = true;
+          injectBtn.hidden = false;
+        }
+      }
+
+      document.getElementById('csFetch').addEventListener('click', async () => {
+        const url = document.getElementById('csUrl').value.trim();
+        const startSec = parseFloat(document.getElementById('csTrim').value) || 0;
+        const durationSec = parseFloat(document.getElementById('csDuration').value) || 15;
+        if (!url) { setSimFeedback('Paste a YouTube or direct MP4 URL first.', 'error'); return; }
+        setSimFeedback('Downloading via yt-dlp & normalising to 1280×720 H.264…');
+        try {
+          const res = await fetch('/control/clips/fetch-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, start_sec: startSec, duration_sec: durationSec })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'URL fetch failed');
+          if (!availableClips.includes(data.clip)) availableClips.push(data.clip);
+          renderClipList(data.clip);
+          setSimFeedback(`Ready: ${data.clip} downloaded & normalised!`, 'ok');
+        } catch (err) {
+          setSimFeedback(`Error: ${err.message}`, 'error');
+        }
+      });
+
+      document.getElementById('csUpload').addEventListener('click', async () => {
+        const file = (fileInput.files && fileInput.files[0]) || droppedFile;
+        if (!file) { setSimFeedback('Select or drop a video file first.', 'error'); return; }
+        const fd = new FormData();
+        fd.append('file', file);
+        setSimFeedback('Uploading & normalising clip to 1280×720 H.264 Baseline…');
+        try {
+          const res = await fetch('/control/clips/upload', { method: 'POST', body: fd });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'Upload failed');
+          if (!availableClips.includes(data.clip)) availableClips.push(data.clip);
+          renderClipList(data.clip);
+          setSimFeedback(`Ready: ${data.clip} normalised for WebRTC.`, 'ok');
+        } catch (err) {
+          setSimFeedback(`Error: ${err.message}`, 'error');
+        }
+      });
+
+      injectBtn.addEventListener('click', async () => {
+        const ch = parseInt(camSelect.value, 10);
+        if (!ch || !selectedClipName) {
+          setSimFeedback('Select a camera and normalised crash clip first.', 'error');
+          return;
+        }
+        const secs = Math.max(3, Number(document.getElementById('csDuration').value) || 15);
+        setSimFeedback(`Starting single-shot crash injection on CAM ${ch}…`);
+        try {
+          const res = await fetch('/control/inject', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ch, clip: selectedClipName, auto_arm: isAutoArm() })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'Injection failed');
+
+          simProgress.style.setProperty('--cs-duration', secs + 's');
+          simProgress.classList.remove('is-running');
+          void simProgress.offsetWidth;
+          simProgress.classList.add('is-running');
+
+          setSimFeedback(`Injected (${data.injection_id}) on CAM ${ch}! Alert deduplication active.`, 'ok');
+          await pollControllerState();
+        } catch (err) {
+          setSimFeedback(`Error: ${err.message}`, 'error');
+        }
+      });
+
+      stopBtn.addEventListener('click', async () => {
+        const ch = parseInt(camSelect.value, 10);
+        if (!ch) return;
+        try {
+          const res = await fetch(`/control/inject/stop/${ch}`, { method: 'POST' });
+          if (res.ok) {
+            setSimFeedback(`Stopped injection on CAM ${ch}. Live NVR feed restored.`, 'ok');
+            await pollControllerState();
+          }
+        } catch (err) {
+          setSimFeedback(`Stop error: ${err.message}`, 'error');
+        }
+      });
+
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          if (!lightbox.hidden) closeLightbox();
+          if (!overlay.hidden) closeSimModal();
+        }
+      });
+
+      document.getElementById('dwLogout').addEventListener('click', async () => {
+        const token = sessionStorage.getItem('uccc_session_token') || '';
+        try {
+          await fetch('/control/logout', { method: 'POST', headers: { 'X-Auth-Token': token } });
+        } catch (_) { }
+        try {
+          sessionStorage.removeItem('uccc_session_token');
+          sessionStorage.removeItem('uccc_operator');
+        } catch (_) { }
+        window.location.replace('login-edge.html');
+      });
+
+      async function bootWall() {
+        let token = '';
+        try { token = sessionStorage.getItem('uccc_session_token') || ''; } catch (_) { }
+        try {
+          const res = await fetch('/control/auth', { headers: token ? { 'X-Auth-Token': token } : {} });
+          const auth = res.ok ? await res.json() : { authenticated: false };
+          if (!auth.authenticated) {
+            window.location.replace('login-edge.html');
+            return;
+          }
+        } catch (_) {
+          window.location.replace('login-edge.html');
+          return;
+        }
+        document.getElementById('dwPage').hidden = false;
+        loadActiveCameras();
+        setInterval(pollControllerState, 500);
+      }
+
+      bootWall();
+    })();
+  </script>
 </body>
+
 </html>

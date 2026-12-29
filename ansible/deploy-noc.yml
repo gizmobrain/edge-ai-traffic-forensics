@@ -18,6 +18,15 @@
         - { src: "../noc/Caddyfile", dest: "/opt/reverse-proxy/Caddyfile" }
         - { src: "../noc/index.html", dest: "/opt/reverse-proxy/index.html" }
 
+    - name: Sync NOC CSS and Image assets
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: "../noc/css/", dest: "/opt/reverse-proxy/css/" }
+        - { src: "../noc/images/", dest: "/opt/reverse-proxy/images/" }
+
     - name: Restart noc-receiver and caddy-proxy
       ansible.builtin.command:
         cmd: docker restart noc-receiver caddy-proxy
