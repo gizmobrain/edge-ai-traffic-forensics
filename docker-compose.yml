@@ -21,6 +21,8 @@ services:
     depends_on:
       - mediamtx
     environment:
+      - OPENCV_LOG_LEVEL=ERROR
+      - OPENCV_VIDEOIO_DEBUG=0
       - SITE_ID=${SITE_ID:-CTC_OFFICE_01}
       - NOC_STREAM_URL=${NOC_STREAM_URL:-rtsp://192.168.3.203:8554/live}
       - NOC_WEBHOOK=${NOC_WEBHOOK:-http://noc.addsoft.local}
