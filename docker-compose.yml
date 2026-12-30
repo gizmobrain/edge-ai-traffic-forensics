@@ -40,7 +40,7 @@ services:
       - POST_SECONDS
       - INFER_DEVICE
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=4)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/state', timeout=4)"]
       interval: 30s
       start_period: 180s
       timeout: 6s
