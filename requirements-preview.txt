@@ -1,0 +1,9 @@
+# Combined local Edge + NOC runtime and offline verification tools.
+-r noc/requirements.txt
+ultralytics>=8.3.0
+openvino>=2024.4.0
+imageio-ffmpeg
+yt-dlp
+yt-dlp-ejs
+httpx
+pyyaml

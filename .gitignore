@@ -2,4 +2,15 @@ recordings/
 *.pt
 __pycache__/
 .env
-.local_runtime/
+.venv/
+.pytest_cache/
+*.py[cod]
+
+.testdeps/
+evidence/
+mediamtx.private.yml
+yolov8n_openvino_model/
+.preview/
+
+.vs/
+credentials.txt
